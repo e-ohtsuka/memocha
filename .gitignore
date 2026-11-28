@@ -1,0 +1,45 @@
+# Secrets and local Cloudflare identities
+.env
+.env.*
+!.env.example
+.dev.vars*
+*.dpapi
+*.key
+*.pem
+*.token
+*secret*
+cloud_link.json
+sync_link.json
+sync_state.json
+bridge_token.txt
+memocha-mcp-oauth/wrangler.jsonc
+memocha-mcp-oauth/worker-configuration.d.ts
+memocha-mcp-oauth/.wrangler/
+
+# User notes / databases / backups
+memos.json
+trash.json
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*backup*.sql
+MemoCha_管理バックアップ/
+
+# Build / runtime
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+node_modules/
+build/
+dist/
+*.spec
+*.log
+.DS_Store
+Thumbs.db
+*.zip

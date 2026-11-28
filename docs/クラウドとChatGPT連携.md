@@ -1,0 +1,127 @@
+# クラウド・スマホ・ChatGPT連携（上級者向け）
+
+> **重要**：この機能は各利用者が所有するCloudflare環境にデプロイする方式です。ソースを取得しただけでは動作しません。認証・公開範囲・D1バックアップを理解できる方向けの設定手順です。現在の公開用テンプレートは新しい環境での動作確認が未完了なので、本番データを入れる前にテスト付箋で検証してください。
+
+## 全体像
+
+Windows版はローカル保存のまま利用できます。クラウド連携を有効にすると、Windowsからの同期、スマホPWAでの表示、ChatGPTのMCPツールからのメモ作成が利用できます。
+
+- Cloudflare Workers：HTTPS APIとWeb画面、MCPサーバー
+- Cloudflare D1：同期済み付箋（`synced_notes`）
+- Cloudflare Workers KV：OAuthとWebセッション状態
+- GitHub OAuth App：ユーザー本人の認証
+- 独立した同期キー：WindowsアプリとWorker間の送受信
+
+## 1. 準備
+
+Cloudflare・GitHubのアカウント、Node.js/npm、Wranglerを利用できる環境が必要です。GitHub OAuth Appの設定を含むため、手順は少し多めです。
+
+```powershell
+cd memocha-mcp-oauth
+npm ci
+```
+
+ソースの `wrangler.example.jsonc` は**公開用のひな形**です。そのままデプロイしないでください。ローカル専用の `wrangler.jsonc` を作成して各自の値を入力します。
+
+```powershell
+Copy-Item .\wrangler.example.jsonc .\wrangler.jsonc
+```
+
+この `wrangler.jsonc` は `.gitignore` により公開対象外です。
+
+## 2. D1とKVを作成する
+
+次のコマンドは例です。作成時に表示される各IDを自分の `wrangler.jsonc` に設定してください。
+
+```powershell
+npx wrangler login
+npx wrangler d1 create memocha-db
+npx wrangler kv namespace create OAUTH_KV
+```
+
+`database_id` と KVの `id` をそれぞれ置き換えます。`name` は他アプリと衝突しないWorker名に変更してください。
+
+`vars.ALLOWED_GITHUB_LOGIN` は**ご自身のGitHubログイン名**、`vars.MCP_RESOURCE` は**ご自身のWorkerの `/mcp` URL**へ置き換えます。
+
+```json
+{
+  "vars": {
+    "ALLOWED_GITHUB_LOGIN": "your-github-login",
+    "MCP_RESOURCE": "https://your-worker.your-subdomain.workers.dev/mcp"
+  }
+}
+```
+
+これは設定値の抜粋です。実際にはひな形にある`durable_objects`、`kv_namespaces`、`d1_databases`なども必要です。
+
+## 3. D1の初期スキーマ
+
+**新規の空のDBだけ**に次を順に実行します。
+
+```powershell
+npx wrangler d1 execute memocha-db --remote --file=./migrations/0001_synced_notes.sql
+npx wrangler d1 execute memocha-db --remote --file=./migrations/0002_pin_level.sql
+```
+
+`0002`は一度だけです。既存のデータベースへ再実行すると列の重複エラーになります。既存DBを使う場合は事前にD1をバックアップし、`PRAGMA table_info(synced_notes);` で列の有無を確認してください。`0001`はこの公開用に整理した新規作成向けSQLであり、実運用の古いDBからの移行には使用しません。
+
+## 4. GitHub OAuth Appとシークレット
+
+GitHubの設定画面でOAuth Appを作ります。
+
+- Homepage URL：`https://your-worker.your-subdomain.workers.dev`
+- Authorization callback URL：`https://your-worker.your-subdomain.workers.dev/callback`
+
+CloudflareのWorkerに次の4つを**Secret**として保存します。**値はソースコード、README、チャット、GitHubへ貼り付けないでください。**
+
+```powershell
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+npx wrangler secret put COOKIE_ENCRYPTION_KEY
+npx wrangler secret put MEMOCHA_SYNC_TOKEN
+```
+
+`GITHUB_CLIENT_ID` は一般に公開識別子ですが、運用設定の一部としてSecretへ統一しています。`GITHUB_CLIENT_SECRET`、`COOKIE_ENCRYPTION_KEY`、`MEMOCHA_SYNC_TOKEN` は推測されない値を設定してください。少なくとも同期用トークンは32文字以上必要です。GitHub OAuthの設定はPCとMCPのアクセス先を取り違えないよう注意してください。
+
+## 5. 型チェックとデプロイ
+
+```powershell
+npm run type-check
+npm run deploy
+```
+
+型チェックに失敗した場合はデプロイしないでください。必要なら `npx wrangler types` を実行してご自身の環境から型定義を生成できます（生成ファイルは公開対象から除外）。
+
+デプロイ後、`https://ご自身のWorkerのURL/notes` へアクセスし、GitHubでログインできるかテストします。**OAuthログインできても、Windows側の同期設定が正しいとは限りません。**
+
+## 6. Windowsアプリ側で同期を設定
+
+管理画面 → 設定 → クラウド・連携 → データ同期から、Workerの接続先URLと同期専用キーを設定します。Windows側の送信・受信同期を有効にした後、テスト用付箋を作って送受信を確認してください。
+
+## 7. ChatGPTへ接続
+
+ChatGPTの対応するMCP接続設定から、自分のWorkerの`/mcp`を登録してGitHub OAuthで認証します。アクセス権は `ALLOWED_GITHUB_LOGIN` によって制限されます。ChatGPT側の接続UIは変更される場合があるため、手順は利用環境の案内に従ってください。
+
+現行ソースで確認できるMCPツール：
+
+| ツール | 説明 |
+|---|---|
+| `memocha_connection_status` | 接続確認 |
+| `memocha_upsert_note` | クラウドへ新しい付箋を作成 |
+| `memocha_list_synced_notes` | 同期済み付箋の一覧 |
+| `memocha_get_synced_note` | 指定した付箋の本文と更新番号 |
+| `memocha_update_synced_note` | 更新番号を検証して編集 |
+
+※「チェックボックスをタップで切り替える」「Markdownリンクをリッチ表示する」などの機能はまだありません。
+
+## よくある問題
+
+| 状況 | 確認事項 |
+|---|---|
+| Web版にログインできない | OAuth callback URL、Workerの公開URL、GitHubログイン許可名 |
+| 401 / 403 | 認証セッション、所有者のログイン、同期トークン、送信元の条件 |
+| PCから付箋が届かない | Windows側の受信同期、Worker URL、同期キー、未同期キュー |
+| D1のクエリエラー | `synced_notes` と `pin_level` の有無、結び付いたDB |
+| 旧Workerと衝突する | `name`、D1/KV bindings、移行対象の取り違え |
+
+[READMEに戻る](../README.md)
