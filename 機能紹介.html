@@ -63,7 +63,7 @@ p{margin:8px 0 14px}
 <body>
 <header class="hero">
   <div class="shell">
-    <div class="topbar"><a class="logo" href="#top" aria-label="MemoCha のトップへ">MemoCha <span style="font-size:12px;font-weight:500;color:#b0c5c9">v0.7.12</span></a><div class="toplinks"><a href="操作ガイド.html">使い方ガイド</a><a href="docs/技術設計と工夫.md">技術設計</a></div></div>
+    <div class="topbar"><a class="logo" href="#top" aria-label="MemoCha のトップへ">MemoCha <span style="font-size:12px;font-weight:500;color:#b0c5c9">v0.7.12</span></a><div class="toplinks"><a href="操作ガイド.html">使い方ガイド</a><a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E6%8A%80%E8%A1%93%E8%A8%AD%E8%A8%88%E3%81%A8%E5%B7%A5%E5%A4%AB.md">技術設計</a></div></div>
     <div id="top" class="hero-grid">
       <div>
         <div class="eyebrow">Python × ChatGPT × Cloud × Mobile</div>
@@ -97,7 +97,7 @@ p{margin:8px 0 14px}
     <div class="caution"><strong>ご利用の前提：</strong>ChatGPT・スマホ連携は、各自のCloudflare環境とGitHub OAuth/MCP設定を行うオプション機能です。ソースをダウンロードするだけで自動的に連携されるわけではありません。</div>
   </section>
   <section id="screens"><div class="section-kicker">03 / SCREENS</div><h2>デスクトップの軽快さと、外出先の見やすさ</h2>
-    <div class="shot-grid"><figure class="figure"><img class="screen" src="docs/images/windows_overview.png" width="1600" height="1000" alt="Windows版MemoChaの付箋と管理画面" loading="lazy"><figcaption>Windows版：独立した付箋を配置・編集</figcaption></figure><figure class="figure"><img class="screen mobile-screen" src="docs/images/mobile_overview.png" width="780" height="1688" alt="スマホ版MemoChaの付箋一覧画面" loading="lazy"><figcaption>スマホ版：一覧表示、ピン、ゴミ箱・復元</figcaption></figure></div>
+    <div class="shot-grid"><figure class="figure"><img class="screen" src="docs/images/windows_overview.png" width="1208" height="676" alt="Windows版MemoChaの付箋と管理画面" loading="lazy"><figcaption>Windows版：独立した付箋を配置・編集</figcaption></figure><figure class="figure"><img class="screen mobile-screen" src="docs/images/mobile_overview.png" width="780" height="1688" alt="スマホ版MemoChaの付箋一覧画面" loading="lazy"><figcaption>スマホ版：一覧表示、ピン、ゴミ箱・復元</figcaption></figure></div>
     <p style="font-size:13px;color:#62747c;margin-top:15px">画像は説明用のダミーデータを用いたサンプルです。スマホ画面は同一UIのオフラインプレビューで、実際のクラウド接続を示すものではありません。</p>
   </section>
   <section id="engineering"><div class="section-kicker">04 / ENGINEERING</div><h2>使い続けるために、裏側も作り込む</h2>
@@ -109,11 +109,11 @@ p{margin:8px 0 14px}
       <div class="spec"><strong>高DPI対応</strong><p>4K環境で文字がぼやける問題を調査し、Windowsの描画倍率を考慮。</p></div>
       <div class="spec"><strong>軽量性の考慮</strong><p>ピンの表示順位調整は操作時のみ。不要な常時監視を避ける設計。</p></div>
     </div>
-    <p style="margin-top:18px">実際に使いながら発見した問題を調査・修正し、テストとドキュメントまで整備してきた個人開発プロジェクトです。<a href="docs/技術解説.md">技術解説</a>もご覧ください。</p>
+    <p style="margin-top:18px">実際に使いながら発見した問題を調査・修正し、テストとドキュメントまで整備してきた個人開発プロジェクトです。<a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E6%8A%80%E8%A1%93%E8%A7%A3%E8%AA%AC.md">技術解説</a>もご覧ください。</p>
   </section>
   <section id="getting-started"><div class="section-kicker">05 / START HERE</div><h2>使い方は、目的に合わせて選べます</h2>
     <div class="story"><div><h3>まずWindowsだけで試す</h3><p>クラウドを使わなくても、デスクトップ付箋として使用できます。Pythonと依存パッケージの準備から、初めての付箋作成まで写真付きで案内します。</p><p><a class="btn primary" href="操作ガイド.html" style="background:#0c7476;color:#fff">画像付きの使い方を開く</a></p></div>
-    <div><h3>スマホ・ChatGPT連携に挑戦する</h3><p>Cloudflare Workers、D1、KV、GitHub OAuthの設定が必要な上級者向け機能です。段階的にセットアップできる資料を用意しています。</p><p><a href="docs/クラウドとChatGPT連携.md">クラウド・ChatGPT連携ガイドを読む</a></p></div></div>
+    <div><h3>スマホ・ChatGPT連携に挑戦する</h3><p>Cloudflare Workers、D1、KV、GitHub OAuthの設定が必要な上級者向け機能です。段階的にセットアップできる資料を用意しています。</p><p><a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E3%82%AF%E3%83%A9%E3%82%A6%E3%83%89%E3%81%A8ChatGPT%E9%80%A3%E6%90%BA.md">クラウド・ChatGPT連携ガイドを読む</a></p></div></div>
     <div class="caution"><strong>公開候補版について：</strong>v0.7.12のソースと説明書を整理した段階です。第三者環境でのクラウド初回構築や配布用EXEの動作は最終検証中です。また、リンクのリッチ表示、操作可能なチェックリスト、リマインダーはまだ実装していません。</div>
   </section>
 </main>
