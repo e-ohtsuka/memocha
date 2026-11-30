@@ -1,4 +1,9 @@
 /** Portable bindings for the GitHub sample. Run `npm run cf-typegen` after local setup if needed. */
+declare module "*.png" {
+  const image: ArrayBuffer;
+  export default image;
+}
+
 interface MemoChaBindings {
   OAUTH_KV: KVNamespace;
   DB: D1Database;

@@ -86,6 +86,8 @@ def build(base: Path, output: Path) -> None:
             "--name", "MemoCha", "--distpath", str(candidate.parent),
             "--hidden-import=pystray._win32", "--hidden-import=PIL.ImageTk",
             "--add-data", str(base / "design_theme.json") + ";.",
+            "--add-data", str(base / "memocha.ico") + ";.",
+            "--icon", str(base / "memocha.ico"),
             "--manifest", str(base / "memocha.manifest"),
             str(base / "start_memocha.py"),
         ]

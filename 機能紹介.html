@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="description" content="ChatGPTの一言から付箋を作成・更新。Windowsとスマホで同じメモを確認できるPython製MemoChaの特徴・利用シーン・技術設計。">
+<link rel="icon" type="image/png" sizes="32x32" href="memocha-mcp-oauth/src/memocha-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="memocha-mcp-oauth/src/memocha-180.png">
 <title>MemoCha Windows版 v0.7.13｜機能紹介</title>
 <style>
 :root{--bg:#f4f6f7;--surface:#fff;--ink:#1c2b34;--muted:#536571;--line:#d8e1e5;--accent:#096f73;--teal:#d9eeed;--navy:#172731;--gold:#c8a46d;--radius:12px}
@@ -63,7 +65,7 @@ p{margin:8px 0 14px}
 <body>
 <header class="hero">
   <div class="shell">
-    <div class="topbar"><a class="logo" href="#top" aria-label="MemoCha のトップへ">MemoCha <span style="font-size:12px;font-weight:500;color:#b0c5c9">Windows版 v0.7.13</span></a><div class="toplinks"><a href="操作ガイド.html">使い方ガイド</a><a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E6%8A%80%E8%A1%93%E8%A8%AD%E8%A8%88%E3%81%A8%E5%B7%A5%E5%A4%AB.md">技術設計</a></div></div>
+    <div class="topbar"><a class="logo" href="#top" aria-label="MemoCha のトップへ"><img src="memocha-mcp-oauth/src/memocha-32.png" width="32" height="32" alt="" style="vertical-align:middle"> MemoCha <span style="font-size:12px;font-weight:500;color:#b0c5c9">Windows版 v0.7.13</span></a><div class="toplinks"><a href="操作ガイド.html">使い方ガイド</a><a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E6%8A%80%E8%A1%93%E8%A8%AD%E8%A8%88%E3%81%A8%E5%B7%A5%E5%A4%AB.md">技術設計</a></div></div>
     <div id="top" class="hero-grid">
       <div>
         <div class="eyebrow">Python × ChatGPT × Cloud × Mobile</div>
@@ -114,7 +116,7 @@ p{margin:8px 0 14px}
   <section id="getting-started"><div class="section-kicker">05 / START HERE</div><h2>使い方は、目的に合わせて選べます</h2>
     <div class="story"><div><h3>まずWindowsだけで試す</h3><p>クラウドを使わなくても、デスクトップ付箋として使用できます。Pythonと依存パッケージの準備から、初めての付箋作成まで写真付きで案内します。</p><p><a class="btn primary" href="操作ガイド.html" style="background:#0c7476;color:#fff">画像付きの使い方を開く</a></p></div>
     <div><h3>スマホ・ChatGPT連携に挑戦する</h3><p>Cloudflare Workers、D1、KV、GitHub OAuthの設定が必要な上級者向け機能です。段階的にセットアップできる資料を用意しています。</p><p><a href="https://github.com/e-ohtsuka/memocha/blob/main/docs/%E3%82%AF%E3%83%A9%E3%82%A6%E3%83%89%E3%81%A8ChatGPT%E9%80%A3%E6%90%BA.md">クラウド・ChatGPT連携ガイドを読む</a></p></div></div>
-    <div class="caution"><strong>Windows版 v0.7.13：</strong>付箋でタブ区切りの表や週間天気予報を読みやすく表示できます。GitHubでは個人開発の技術ポートフォリオとしてソースとドキュメントを公開します。別PCでのEXE動作と第三者のCloudflare環境での初回構築は未確認です。リンクのリッチ表示、操作可能なチェックリスト、リマインダーはまだ実装していません。</div>
+    <div class="caution"><strong>Windows版 v0.7.13 / ソース公開版</strong> 付箋でタブ区切りの表や週間天気予報を読みやすく表示できます。GitHubでは個人開発の技術ポートフォリオとしてソースとドキュメントを公開します。別PCでのEXE動作と第三者のCloudflare環境での初回構築は未確認です。リンクのリッチ表示、操作可能なチェックリスト、リマインダーはまだ実装していません。</div>
   </section>
 </main>
 <footer class="footer"><div class="shell">MemoCha Windows版 v0.7.13 · 個人開発プロジェクト · 機能紹介と技術概要<br>掲載画面はデモデータを使用しています。</div></footer>

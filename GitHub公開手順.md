@@ -16,7 +16,7 @@ MemoChaは個人利用を主目的とし、GitHubでは就職活動用の技術�
 2. 用意した `memocha-public` フォルダを指定します。
 3. 「This directory does not appear to be a Git repository」と表示されたら **Create a repository here** を選び、Local path が公開用フォルダを指していることを確認します。
 4. 変更一覧とコミット対象に、`.env`、`wrangler.jsonc`、個人のSQL/JSON/ZIPなどが並んでいないことを確認します。
-5. リポジトリが作成され、ファイルが未コミットで表示された場合はコミットします。コミット例は `Prepare MemoCha v0.7.13 release candidate` です。
+5. リポジトリが作成され、ファイルが未コミットで表示された場合はコミットします。コミット例は `Finalize MemoCha v0.7.13 portfolio release` です。
 
 ## 2. GitHubへアップロード
 

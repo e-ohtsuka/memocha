@@ -2,6 +2,13 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "memocha-example",
   "main": "src/index.ts",
+  "rules": [
+    {
+      "type": "Data",
+      "globs": ["**/memocha-*.png"],
+      "fallthrough": true
+    }
+  ],
   "compatibility_date": "2026-11-01",
   "compatibility_flags": [
     "nodejs_compat"

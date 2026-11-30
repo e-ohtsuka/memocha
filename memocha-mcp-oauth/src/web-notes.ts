@@ -1,5 +1,5 @@
 /**
- * MemoCha v0.7.12 mobile web styling; trash, restore and pin protocols unchanged.
+ * MemoCha v0.7.13 mobile web interface.
  * Browser sign-in is separate from MCP OAuth and from the Windows sync token.
  * GitHub sign-in uses the existing OAuth App's /callback endpoint.
  * No GitHub access token or D1 credential is ever exposed to the browser.
@@ -150,11 +150,11 @@ function layout(title: string, content: string): string {
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light"><meta name="theme-color" content="#202f38"><title>${safeEscape(title)} | MemoCha</title>
-<link rel="icon" type="image/png" sizes="32x32" href="/notes/favicon.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/notes/apple-touch-icon.png">
-<link rel="manifest" href="/notes/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="/notes/favicon.png?v=0.7.13">
+<link rel="apple-touch-icon" sizes="180x180" href="/notes/apple-touch-icon.png?v=0.7.13">
+<link rel="manifest" href="/notes/manifest.webmanifest?v=0.7.13">
 <style>
-/* MemoCha v0.7.12 — restrained editorial interface; note colors are preserved. */
+/* MemoCha v0.7.13 mobile web styling. */
 :root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic","Meiryo",sans-serif;color:#1d2b33;background:#edf0f1;-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh}
@@ -163,8 +163,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{o
 .shell{width:min(960px,100%);margin:0 auto;padding:0 18px 36px}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -18px 18px;padding:20px 21px 18px;background:#202f38;color:#f5f7f7;border-bottom:3px solid #af9270}
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
-.brand-mark{display:grid;place-items:center;flex:none;width:34px;height:34px;border:0;background:transparent;border-radius:7px;overflow:hidden}
-.brand-mark img{display:block;width:100%;height:100%;object-fit:cover}
+.brand-mark{display:grid;place-items:center;flex:none;width:34px;height:34px;border:0;background:transparent}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
 h1{font-size:clamp(1.35rem,3.8vw,1.7rem);font-weight:700;line-height:1.25;letter-spacing:.015em;margin:0}
 .small{font-size:.76rem;color:#b8c6cb;line-height:1.4;letter-spacing:.045em;margin-top:3px}
 .card{background:#f9faf9;border:1px solid #d9dedf;border-radius:8px;padding:21px;box-shadow:0 2px 10px rgba(24,37,43,.03)}
@@ -219,7 +219,7 @@ h1{font-size:1.4rem}.brand .small{font-size:.72rem}
 </style></head><body><main class="shell">${content}</main></body></html>`;
 }
 function loginPage(message = ""): Response {
-  return html(layout("ログイン", `<header class="head"><div class="brand"><span class="brand-mark" aria-hidden="true"><img src="/notes/icon-192.png" alt="" width="38" height="38"></span><h1>MemoCha</h1></div><span class="small">スマホ版</span></header>
+  return html(layout("ログイン", `<header class="head"><div class="brand"><span class="brand-mark" aria-hidden="true"><img src="/notes/icon-192.png?v=0.7.13" alt="" width="38" height="38"></span><h1>MemoCha</h1></div><span class="small">スマホ版</span></header>
 <section class="card intro"><h2>付箋を確認・整理</h2><p>GitHubで本人確認すると、クラウドへ同期された付箋をブラウザで閲覧できます。</p>
 ${message ? `<p role="alert">${safeEscape(message)}</p>` : ""}
 <p><a class="btn" href="/notes/login">GitHubでログイン</a></p>
@@ -281,7 +281,7 @@ export async function showWebNotes(request: Request, env: WebNotesEnv): Promise<
 <span id="checked-at">クラウド確認：${safeEscape(checkedAt)}（日本時間）</span>
 <span id="cloud-updated">付箋の最終更新：${safeEscape(cloudTime)}</span>
 <small>※ PCの最終同期成功時刻ではありません。PCで未同期の変更があれば内容が異なる場合があります。</small></div>`;
-  const body = `<header class="head"><div class="brand"><span class="brand-mark" aria-hidden="true"><img src="/notes/icon-192.png" alt="" width="38" height="38"></span><div><h1>MemoCha</h1><div class="small">クラウドの付箋</div></div></div>
+  const body = `<header class="head"><div class="brand"><span class="brand-mark" aria-hidden="true"><img src="/notes/icon-192.png?v=0.7.13" alt="" width="38" height="38"></span><div><h1>MemoCha</h1><div class="small">クラウドの付箋</div></div></div>
 <form class="logout" method="post" action="/notes/logout"><button class="btn secondary" type="submit">ログアウト</button></form></header>
 <div id="notes-content" data-notes-view="true">${cards ? `<section class="notes" aria-label="付箋一覧">${cards}</section>` : `<section class="card empty"><h2>付箋がありません</h2><p class="muted">同期済みの付箋がないか、検索条件に一致しません。</p></section>`}</div>
 <div id="notes-pager">${pager}</div>

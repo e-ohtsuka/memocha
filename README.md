@@ -1,4 +1,4 @@
-# MemoCha（メモチャ）
+# <img src="memocha-mcp-oauth/src/memocha-32.png" width="32" height="32" alt=""> MemoCha（メモチャ）
 
 ### ChatGPTに話す。メモが残る。PCでも、スマホでも。
 
@@ -13,7 +13,7 @@
 
 **Windows単体ならクラウド設定なしで利用可能。** スマホとChatGPT連携は、ご自身のCloudflare環境・GitHub OAuthを設定して利用するオプション機能です。スマホWeb版の画面では本文を閲覧でき、本文の編集はWindows版またはChatGPT連携から行えます。ChatGPTからの削除は、現行版では対応していません。
 
-> **Windows版 v0.7.13 / ソース公開候補** — MemoChaは個人利用のために開発したアプリです。GitHubでは就職活動用の技術ポートフォリオとして、ソース、テスト、ドキュメント、ビルド手順を公開します。EXEと配布用ZIPは公開対象外です。
+> **Windows版 v0.7.13 / ソース公開版** — MemoChaは個人利用のために開発したアプリです。GitHubでは就職活動用の技術ポートフォリオとして、ソース、テスト、ドキュメント、ビルド手順を公開します。EXEと配布用ZIPは公開対象外です。
 
 ## まずは画面を見る
 
@@ -119,6 +119,7 @@ flowchart LR
 ```text
 MemoCha/
 ├─ memocha.py / memocha_ui.py     # Windows UI・付箋
+├─ memocha.ico                    # Windows版の正式アイコン
 ├─ memocha_rich_text.py            # 本文のタブ整列と装飾
 ├─ memocha_dpi.py                 # 高DPI対応
 ├─ memocha_sync.py                # 同期と競合処理
@@ -148,7 +149,7 @@ npm ci
 npm run type-check
 ```
 
-v0.7.13のリリース前に確認する項目は[公開前チェックリスト](docs/公開前チェックリスト.md)にまとめています。[v0.7.12の検証記録](docs/検証結果.md)も参照できます。
+v0.7.13のソース公開前に確認する項目は[公開前チェックリスト](docs/公開前チェックリスト.md)にまとめています。[v0.7.12の検証記録](docs/検証結果.md)も参照できます。
 
 ## セキュリティとプライバシー
 

@@ -46,6 +46,7 @@ from memocha_cloud import (CloudReceiver, CloudConfigError, load_cloud_config,
 
 APP_NAME = "メモチャ"
 VERSION = "0.7.13"
+APP_ICON = Path(__file__).with_name("memocha.ico")
 FONT_NAME = "Meiryo UI" if sys.platform == "win32" else "Noto Sans CJK JP"
 BODY_FONT_MODES = (
     ("auto", "自動選択（推奨）"),
@@ -592,7 +593,6 @@ class MemoWindow(tk.Toplevel):
         self.title(f"{_development_label()}メモチャ | {memo.title}")
         self.geometry(self._safe_geometry())
         self.protocol("WM_DELETE_WINDOW", self._hide)
-        self._set_icon()
         self._make_borderless_surface()
         self._paint_pin()
         self._title_trace = self.title_var.trace_add("write", self._title_changed)
@@ -631,10 +631,6 @@ class MemoWindow(tk.Toplevel):
         x = min(max(to_device(self.memo.x, scale), 0), max(0, screen_w - to_device(110, scale)))
         y = min(max(to_device(self.memo.y, scale), 0), max(0, screen_h - to_device(75, scale)))
         return f"{w}x{h}+{x}+{y}"
-
-    def _set_icon(self) -> None:
-        """No character-based icon is installed in the public edition."""
-        return
 
     def _make_borderless_surface(self) -> None:
         bg, accent, _ = memo_colors(self.memo.color)
@@ -1034,6 +1030,8 @@ class MemoChaApp(tk.Tk):
         super().__init__()
         # 画面の瞬間表示（起動時のちらつき）を防ぐ。
         self.withdraw()
+        if sys.platform == "win32":
+            self.iconbitmap(default=str(APP_ICON))
         self.storage = storage or MemoStorage()
         self.trash = MemoTrash(self.storage.file_path.parent)
         self._trash_dialog: tk.Toplevel | None = None
@@ -1247,18 +1245,13 @@ class MemoChaApp(tk.Tk):
             return
         try:
             import pystray
-            from PIL import Image, ImageDraw
+            from PIL import Image
         except ImportError:
             self._tray_error = "pystray と Pillow が必要です"
             return
         try:
-            icon_image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            draw = ImageDraw.Draw(icon_image)
-            draw.rounded_rectangle((9, 6, 56, 58), radius=7,
-                                   fill="#FFF0BD", outline="#7C6662", width=4)
-            draw.line((18, 22, 45, 22), fill="#7C6662", width=4)
-            draw.line((18, 33, 45, 33), fill="#7C6662", width=4)
-            draw.line((18, 44, 37, 44), fill="#7C6662", width=4)
+            with Image.open(APP_ICON) as icon:
+                icon_image = icon.ico.getimage((32, 32))
             def open_callback(_icon, _item):
                 self._tray_commands.put("open")
             def new_callback(_icon, _item):
@@ -1551,7 +1544,17 @@ class MemoChaApp(tk.Tk):
     def _create_ui(self) -> None:
         header = tk.Frame(self, bg=UI_NAVY, padx=20, pady=14)
         header.pack(fill="x")
-        tk.Label(header, text="MemoCha  /  管理", font=(FONT_NAME, 19, "bold"), fg="#FFFFFF", bg=UI_NAVY).pack(anchor="w")
+        heading = tk.Label(header, text="MemoCha  /  管理", font=(FONT_NAME, 19, "bold"), fg="#FFFFFF", bg=UI_NAVY)
+        try:
+            from PIL import Image, ImageTk
+        except ImportError:
+            pass
+        else:
+            with Image.open(APP_ICON) as icon:
+                size = 48 if self.dpi_scale >= 1.5 else 32
+                self._header_icon = ImageTk.PhotoImage(icon.ico.getimage((size, size)), master=self)
+            heading.configure(image=self._header_icon, compound="left", text="  MemoCha  /  管理")
+        heading.pack(anchor="w")
         tk.Label(
             header, text="AI連携デスクトップメモ  |  ローカル受信で付箋を自動作成・更新", font=(FONT_NAME, 10),
             fg=UI_MUTED, bg=UI_NAVY,

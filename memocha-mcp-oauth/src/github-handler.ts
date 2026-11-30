@@ -107,7 +107,7 @@ app.get("/authorize", async (c) => {
 		csrfToken,
 		server: {
 			description: "MemoChaの付箋をMCPクライアントから操作するための接続許可です。",
-			logo: new URL("/notes/icon-192.png", c.req.url).href,
+			logo: new URL("/notes/icon-192.png?v=0.7.13", c.req.url).href,
 			name: "MemoCha",
 		},
 		setCookie,

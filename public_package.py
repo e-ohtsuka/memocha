@@ -10,6 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 SOURCE_FILES = (
     "build_windows.py",
     "design_theme.json",
+    "memocha.ico",
     "memocha.manifest",
     "memocha.py",
     "memocha_bridge.py",
