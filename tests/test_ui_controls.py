@@ -1,16 +1,28 @@
 """v0.3.1 の操作ボタンと付箋表示状態に関する回帰テスト。"""
+import gc
 import os
 import tempfile
 import unittest
 from pathlib import Path
+import tkinter as tk
+from tkinter import font as tkfont
 from unittest.mock import patch
 
-from memocha import COLORS, MemoChaApp, MemoStorage, memo_colors
+from memocha import COLORS, FONT_NAME, MemoChaApp, MemoStorage, memo_colors
+
+
+class _TkAppTestCase(unittest.TestCase):
+    def close_app(self):
+        if self.app is not None:
+            self.app.close_app()
+            self.app = None
+            # 次のTkを起動する前に、破棄したTkの循環参照を生成元のスレッドで回収する。
+            gc.collect()
 
 
 @unittest.skipIf(os.name != 'nt' and not os.environ.get('DISPLAY'),
                  'GUIテストにはディスプレイが必要です')
-class UIControlTests(unittest.TestCase):
+class UIControlTests(_TkAppTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -18,10 +30,6 @@ class UIControlTests(unittest.TestCase):
         self.app = MemoChaApp(MemoStorage(self.data_dir / 'memos.json'), bridge_port=0)
         self.addCleanup(self.close_app)
         self.app.update()
-
-    def close_app(self):
-        if self.app.winfo_exists():
-            self.app.close_app()
 
     def select(self, memo):
         self.app.tree.selection_set(memo.id)
@@ -40,8 +48,8 @@ class UIControlTests(unittest.TestCase):
         win._show_context(SimpleNamespace(x_root=100, y_root=150))
         menu = win.context
         self.assertIsInstance(menu, NotePopupMenu)
-        self.assertEqual([label for label, _icon, _callback in menu._actions if label != '---'],
-                         ['管理画面を開く', '付箋を隠す', 'ゴミ箱へ移動…'])
+        self.assertEqual([label for label, _icon, _callback in menu._actions],
+                         ['管理画面を開く', '付箋を隠す', '---', 'ゴミ箱へ移動…'])
         self.assertFalse(menu._colors_open)
         menu._toggle_colors()
         self.assertTrue(menu._colors_open)
@@ -54,8 +62,11 @@ class UIControlTests(unittest.TestCase):
         self.assertTrue(memo.pinned)
         self.assertFalse(hasattr(win, '_chips'))
 
-    def test_modern_settings_have_custom_toggles_and_cloud_subpages(self):
+    @patch("memocha.DEVELOPMENT", False)
+    @patch("memocha.autostart_enabled", return_value=False)
+    def test_modern_settings_have_custom_toggles_and_cloud_subpages(self, _autostart_enabled):
         from memocha_ui import ModernDialog, ToggleRow, ChoiceRow
+        self.app.show_manager()
         self.app.open_settings()
         dialog = next(w for w in self.app.winfo_children() if isinstance(w,ModernDialog))
         self.assertEqual(dialog.title(), 'MemoCha | 設定')
@@ -90,6 +101,136 @@ class UIControlTests(unittest.TestCase):
         self.assertEqual(dialog.state(), 'normal')
         dialog.close()
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows font fallback required')
+    def test_standard_body_font_and_monospace_fallback(self):
+        memo = self.app.storage.memos[0]
+        win = self.app.windows[memo.id]
+        self.assertEqual(memo.font_mode, 'auto')
+        font = tkfont.Font(root=win, font=win.body.cget('font'))
+        self.assertEqual(font.actual('family'), FONT_NAME)
+        self.assertEqual(font.actual('weight'), 'normal')
+
+        memo.font_mode = 'monospace'
+        with patch('memocha.tkfont.families', return_value=()):
+            win._configure_body_font()
+        font = tkfont.Font(root=win, font=win.body.cget('font'))
+        self.assertEqual(font.actual('family'), tkfont.nametofont('TkFixedFont', root=win).actual('family'))
+        self.assertEqual(font.actual('weight'), 'bold')
+        self.assertEqual(font.measure('i'), font.measure('W'))
+
+    def test_note_details_choices_save_and_restore_at_150_percent(self):
+        from memocha_dpi import BASE_TK_SCALING
+        from memocha_ui import ChoiceRow, ModernDialog
+
+        original_app = self.app
+        old_scale = original_app.tk.call("tk", "scaling")
+
+        def restore_scale():
+            if self.app is original_app:
+                original_app.tk.call("tk", "scaling", old_scale)
+
+        self.addCleanup(restore_scale)
+        self.app.tk.call("tk", "scaling", BASE_TK_SCALING * 1.5)
+        self.app.dpi_scale = 1.5
+        self.app.show_manager()
+        memo = self.app.storage.memos[0]
+        self.select(memo)
+        timestamp = memo.updated_at
+        expected = {"auto": "自動選択（推奨）", "standard": "標準フォント", "monospace": "等幅フォント"}
+
+        for previous, mode in (("auto", "standard"), ("standard", "monospace"), ("monospace", "auto")):
+            self.app.details_button.invoke()
+            self.app.update()
+            dialog = next(w for w in self.app.winfo_children() if isinstance(w, ModernDialog))
+            self.assertEqual(dialog.title(), "MemoCha | 付箋の詳細設定")
+            rows = {row.value: row for section in dialog.body.winfo_children()
+                    for row in section.winfo_children() if isinstance(row, ChoiceRow)}
+            self.assertEqual({key: row.caption.cget("text") for key, row in rows.items()}, expected)
+            self.assertEqual(rows[previous].mark.cget("text"), "✓")
+            for row in rows.values():
+                self.assertTrue(row.winfo_viewable())
+                self.assertGreaterEqual(row.winfo_width(), row.caption.winfo_reqwidth())
+            rows[mode].select()
+            save = next(w for frame in dialog.body.winfo_children() for w in frame.winfo_children()
+                        if isinstance(w, tk.Button) and w.cget("text") == "設定を保存")
+            self.assertTrue(save.winfo_viewable())
+            self.assertLessEqual(save.winfo_rooty() + save.winfo_height(),
+                                 dialog.winfo_rooty() + dialog.winfo_height())
+            save.invoke()
+            self.assertFalse(dialog.winfo_exists())
+            self.assertEqual(MemoStorage(self.data_dir / "memos.json").load()[0].font_mode, mode)
+            self.assertEqual(memo.updated_at, timestamp)
+
+        self.app.hide_memo(memo.id)
+        self.select(memo)
+        self.assertTrue(self.app.set_note_font_mode(memo, "monospace"))
+        self.assertNotIn(memo.id, self.app.windows)
+        restore_scale()
+        self.close_app()
+        self.app = MemoChaApp(MemoStorage(self.data_dir / "memos.json"), bridge_port=0)
+        self.assertEqual(self.app.storage.find(memo.id).font_mode, "monospace")
+
+    def test_auto_font_scopes_code_and_keeps_weather_and_tables(self):
+        body = ("見出しと説明\n- 箇条書き\n\n~~~python\nvalues\t= [1, 2]\n~~~\n"
+                "日付\tマーク\t最高\t最低\t降水\t天気\n11/29(日)\t☀\t9°\t2°\t0%\t晴れ\n\n"
+                "項目\t件数\nA\t24\n\n~~~python\n未閉じのコード")
+        self.app.add_memo("混在の検証", body)
+        memo = self.app.storage.memos[-1]
+        win = self.app.windows[memo.id]
+        code_tag = "memocha_rich_code"
+        self.assertEqual(memo.font_mode, "auto")
+        self.assertEqual(tuple(map(str, win.body.tag_ranges(code_tag))), ("5.0", "6.0"))
+        for line, column, role in ((8, 11, "high"), (11, 2, "number")):
+            index = f"{line}.{column}"
+            self.assertIn(f"memocha_rich_{role}", win.body.tag_names(index))
+        self.assertFalse(win.body.tag_names("2.0"))
+        self.assertFalse(win.body.tag_names("14.0"))
+        self.assertFalse(any(tag.startswith("memocha_rich_layout") for tag in win.body.tag_names("5.0")))
+        for mode in ("standard", "monospace", "auto"):
+            self.assertTrue(self.app.set_note_font_mode(memo, mode))
+            self.assertEqual(bool(win.body.tag_ranges(code_tag)), mode == "auto")
+            self.assertTrue(win.body.tag_ranges("memocha_rich_high"))
+            self.assertTrue(win.body.tag_ranges("memocha_rich_number"))
+            self.assertEqual(win.body.get("1.0", "end-1c"), body)
+        win.body.delete("6.0", "7.0")
+        self.app.update()
+        self.assertFalse(win.body.tag_ranges(code_tag))
+        self.assertEqual(memo.font_mode, "auto")
+
+    def test_destroying_notes_and_details_releases_variable_callbacks(self):
+        from memocha_ui import ChoiceRow, ModernDialog
+
+        memo = self.app.storage.memos[0]
+        title = self.app.windows[memo.id].title_var
+        self.assertTrue(title.trace_info())
+        self.app.hide_memo(memo.id)
+        self.assertFalse(title.trace_info())
+
+        self.app.show_manager()
+        self.select(memo)
+        self.app.details_button.invoke()
+        self.app.update()
+        dialog = next(w for w in self.app.winfo_children() if isinstance(w, ModernDialog))
+        choice = next(row.variable for section in dialog.body.winfo_children()
+                      for row in section.winfo_children() if isinstance(row, ChoiceRow))
+        self.assertEqual(len(choice.trace_info()), 3)
+        dialog.close()
+        self.assertFalse(choice.trace_info())
+
+    def test_development_label_follows_note_colors(self):
+        memo = self.app.storage.memos[0]
+        win = self.app.windows[memo.id]
+        label = win.development_label
+        self.assertIsNotNone(label)
+        self.assertEqual(label.cget('text'), '開発版')
+        for color, fg in (('クリーム', '#333034'), ('チャコール', '#FFFFFF'),
+                          ('#FFFFFF', '#000000'), ('#000000', '#FFFFFF')):
+            with self.subTest(color=color):
+                memo.color = color
+                win.apply_bridge_update()
+                self.assertEqual(str(label.cget('background')), memo_colors(color)[0])
+                self.assertEqual(str(label.cget('foreground')), fg)
+
     @unittest.skipUnless(os.name == 'nt', 'Windows color key required')
     def test_transparent_key_switches_on_color_update(self):
         memo = self.app.storage.memos[0]
@@ -100,7 +241,7 @@ class UIControlTests(unittest.TestCase):
             memo.color = color
             win.apply_bridge_update()
             self.assertEqual(win.body.cget('bg'), color)
-            self.assertEqual(win.attributes('-transparentcolor'), key)
+            self.assertEqual(str(win.attributes('-transparentcolor')), key)
             self.assertEqual(win.sheet.cget('bg'), key)
 
     def test_manager_is_opened_from_note(self):
@@ -122,9 +263,10 @@ class UIControlTests(unittest.TestCase):
     def test_fallback_when_last_note_is_hidden_without_tray(self):
         self.app.withdraw()
         memo = self.app.storage.memos[0]
-        self.app.hide_memo(memo.id)
-        self.app.update()
-        self.assertEqual(self.app.state(), 'normal')
+        with patch.object(self.app, '_tray_available', False):
+            self.app.hide_memo(memo.id)
+            self.app.update()
+            self.assertEqual(self.app.state(), 'normal')
 
     def test_tray_command_queue_reaches_main_thread(self):
         self.app.withdraw()
@@ -198,7 +340,7 @@ class UIControlTests(unittest.TestCase):
         self.app.hide_all()
         self.app.flush_save()
         self.assertTrue(self.app.visibility_settings.snapshot is not None)
-        self.app.close_app()
+        self.close_app()
         self.app = MemoChaApp(MemoStorage(self.data_dir / 'memos.json'), bridge_port=0)
         self.app.update()
         self.assertTrue(self.app.storage.find(first.id).visible)
@@ -209,7 +351,7 @@ class UIControlTests(unittest.TestCase):
         self.app.visibility_settings.set_startup_mode('last')
         self.app.hide_all()
         self.app.flush_save()
-        self.app.close_app()
+        self.close_app()
         self.app = MemoChaApp(MemoStorage(self.data_dir / 'memos.json'), bridge_port=0)
         self.app.update()
         self.assertIsNotNone(self.app.visibility_settings.snapshot)
@@ -222,7 +364,7 @@ class UIControlTests(unittest.TestCase):
         self.app.visibility_settings.set_startup_mode('all')
         self.app.hide_all()
         self.app.flush_save()
-        self.app.close_app()
+        self.close_app()
         self.app = MemoChaApp(MemoStorage(self.data_dir / 'memos.json'), bridge_port=0)
         self.app.update()
         self.assertTrue(all(m.visible for m in self.app.storage.memos))
@@ -230,7 +372,11 @@ class UIControlTests(unittest.TestCase):
 
     def test_individual_toggle_and_edit(self):
         memo = self.app.storage.memos[0]
+        self.app.show_manager()
         self.select(memo)
+        # 編集ボタンを押したときと同じように、管理画面にキーボードフォーカスを置く。
+        self.app.tree.focus_force()
+        self.app.update()
         self.assertEqual(self.app.visibility_button['text'], '隠す')
         self.assertEqual(self.app.edit_button['text'], '編集')
         self.app.toggle_selected_visibility()
@@ -238,7 +384,7 @@ class UIControlTests(unittest.TestCase):
         self.assertFalse(memo.visible)
         self.assertEqual(self.app.visibility_button['text'], '表示')
         self.assertNotIn(memo.id, self.app.windows)
-        self.app.edit_selected()
+        self.app.edit_button.invoke()
         self.app.update()
         self.assertTrue(memo.visible)
         self.assertEqual(self.app.visibility_button['text'], '隠す')
@@ -277,17 +423,13 @@ if __name__ == '__main__':
 
 @unittest.skipIf(os.name != 'nt' and not os.environ.get('DISPLAY'),
                  'GUIテストにはディスプレイが必要です')
-class ClickThroughTests(unittest.TestCase):
+class ClickThroughTests(_TkAppTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.app = MemoChaApp(MemoStorage(Path(self.temp.name) / 'memos.json'), bridge_port=0)
         self.addCleanup(self.close_app)
         self.app.update()
-
-    def close_app(self):
-        if self.app.winfo_exists():
-            self.app.close_app()
 
     def test_initially_interactive_and_toggle_all_windows(self):
         self.assertFalse(self.app.mouse_passthrough)
@@ -331,7 +473,7 @@ class ClickThroughTests(unittest.TestCase):
         with patch('memocha.MemoWindow.apply_mouse_passthrough'):
             self.app.toggle_mouse_passthrough()
             self.assertTrue(self.app.mouse_passthrough)
-        self.app.close_app()
+        self.close_app()
         self.app = MemoChaApp(MemoStorage(Path(self.temp.name) / 'memos.json'), bridge_port=0)
         self.app.update()
         self.assertFalse(self.app.mouse_passthrough)

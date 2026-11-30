@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import secrets
+import stat
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -22,13 +23,91 @@ MAX_REQUEST_BYTES = 64 * 1024
 MAX_TITLE_CHARS = 100
 MAX_BODY_CHARS = 16_000
 MAX_KEY_CHARS = 160
+PRODUCTION_BRIDGE_PORT = 8765
+DEVELOPMENT_BRIDGE_PORT = 8766
 
 
-def app_data_directory() -> Path:
-    """Use MemoCha's existing Windows data location, with a testable fallback."""
+def app_data_directory(*, development: bool | None = None) -> Path:
+    """Resolve the selected profile without migrating or copying any data."""
+    if development is None:
+        development = not getattr(sys, 'frozen', False)
+    if development:
+        return development_data_dir()
     if sys.platform == 'win32':
         return Path(os.environ.get('APPDATA') or (Path.home() / 'AppData' / 'Roaming')) / 'MemoCha'
     return Path.home() / '.memocha'
+
+
+def _development_path_stat(path: Path) -> os.stat_result:
+    info = path.lstat()
+    reparse = getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        raise RuntimeError('開発版の保存先にリンクが含まれています。')
+    return info
+
+
+def _check_profile_path(path: Path) -> None:
+    if (not path.is_absolute() or '..' in path.parts or path.drive.startswith('\\\\')
+            or (sys.platform == 'win32' and any(
+                ':' in part or part.endswith(('.', ' ')) for part in path.parts[1:]
+            ))):
+        raise RuntimeError('開発版の保存先を安全に解決できません。')
+
+
+def development_data_dir() -> Path:
+    if sys.platform == 'win32':
+        raw = os.environ.get('LOCALAPPDATA')
+        if not raw:
+            raise RuntimeError('開発版の LOCALAPPDATA が無効です。')
+        base, name = Path(raw), 'MemoCha-dev'
+    else:
+        base, name = Path.home(), '.memocha-dev'
+
+    _check_profile_path(base)
+    data = base / name
+    production = app_data_directory(development=False)
+    # 運用側のパスに曖昧な表記がある場合も、重複の判定を省略せず停止する。
+    _check_profile_path(production)
+    if data.is_relative_to(production) or production.is_relative_to(data):
+        raise RuntimeError('開発版と通常使用モードの保存先が重複しています。')
+
+    # 親から順に確認し、リンク先のディレクトリや通常使用モードのデータをたどらない。
+    for directory in (*reversed(base.parents), base):
+        try:
+            info = _development_path_stat(directory)
+        except OSError as exc:
+            raise RuntimeError('開発版の保存先を安全に解決できません。') from exc
+        if not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError('開発版の保存先を安全に解決できません。')
+    # 短縮名などの別表記で通常使用プロファイルとの重複確認をすり抜けないようにする。
+    if base.resolve(strict=True) != base:
+        raise RuntimeError('開発版の保存先を安全に解決できません。')
+    try:
+        info = _development_path_stat(data)
+    except FileNotFoundError:
+        return data
+    if not stat.S_ISDIR(info.st_mode):
+        raise RuntimeError('開発版の保存先はフォルダである必要があります。')
+
+    def fail_walk(error: OSError) -> None:
+        raise error
+
+    for directory, folders, files in os.walk(data, onerror=fail_walk):
+        for name in (*folders, *files):
+            item = _development_path_stat(Path(directory) / name)
+            if not (stat.S_ISREG(item.st_mode) or stat.S_ISDIR(item.st_mode)):
+                raise RuntimeError('開発版の保存先に通常のファイル・フォルダ以外が含まれています。')
+            if stat.S_ISREG(item.st_mode) and item.st_nlink > 1:
+                raise RuntimeError('開発版の保存先にハードリンクが含まれています。')
+    return data
+
+
+def block_development_network(event: str, _args: tuple) -> None:
+    # 受信用のループバック待受は許可し、クライアント側の通信と名前解決を停止する。
+    if event in {'socket.connect', 'socket.getaddrinfo', 'socket.gethostbyname',
+                 'socket.gethostbyaddr', 'socket.getnameinfo', 'socket.sendto',
+                 'socket.sendmsg'}:
+        raise PermissionError('開発版では外部接続を無効にしています。')
 
 
 class ValidationError(ValueError):
@@ -210,18 +289,29 @@ def make_handler(inbox: MemoChaInbox, token: str):
     return Handler
 
 
-def make_server(inbox: MemoChaInbox, token: str, *, port: int = 8765) -> ThreadingHTTPServer:
+def make_server(inbox: MemoChaInbox, token: str, *, port: int | None = None) -> ThreadingHTTPServer:
     # Bind only to the loopback address. Never use 0.0.0.0 for this prototype.
+    if port is None:
+        port = PRODUCTION_BRIDGE_PORT if getattr(sys, 'frozen', False) else DEVELOPMENT_BRIDGE_PORT
     return ThreadingHTTPServer(('127.0.0.1', port), make_handler(inbox, token))
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description='MemoCha ローカル連携受信サーバー（本体統合済み）')
-    parser.add_argument('--port', type=int, default=8765)
-    args = parser.parse_args()
-    inbox = MemoChaInbox()
-    token = load_or_create_token(inbox.directory)
-    with make_server(inbox, token, port=args.port) as server:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description='MemoCha 開発用ローカル受信サーバー（本体にも統合）', allow_abbrev=False)
+    parser.add_argument('--port', type=int, default=DEVELOPMENT_BRIDGE_PORT)
+    args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535 or args.port == PRODUCTION_BRIDGE_PORT:
+        parser.error('開発用の待受ポートを指定してください（8765 は通常使用モード専用です）。')
+    try:
+        inbox = MemoChaInbox(development_data_dir())
+        sys.addaudithook(block_development_network)
+        token = load_or_create_token(inbox.directory)
+        server = make_server(inbox, token, port=args.port)
+    except RuntimeError as exc:
+        parser.exit(1, f'開発用受信サーバーを開始できません：{exc}\n')
+    except (OSError, ValueError):
+        parser.exit(1, '開発用受信サーバーを開始できません。保存先と待受ポートを確認してください。\n')
+    with server:
         print(f'MemoChaBridge: http://127.0.0.1:{server.server_port}', flush=True)
         print(f'認証トークン保存先: {inbox.directory / "bridge_token.txt"}', flush=True)
         print('メモチャ本体を起動すると受信した付箋が表示されます。', flush=True)

@@ -12,14 +12,19 @@ Windows版はローカル保存のまま利用できます。クラウド連携�
 - GitHub OAuth App：ユーザー本人の認証
 - 独立した同期キー：WindowsアプリとWorker間の送受信
 
-## 1. 準備
+## Workerの型チェック
 
-Cloudflare・GitHubのアカウント、Node.js/npm、Wranglerを利用できる環境が必要です。GitHub OAuth Appの設定を含むため、手順は少し多めです。
+型チェックはリポジトリに含まれる型定義を使います。Node.jsとnpmを用意し、リポジトリのルートで次を実行します。Cloudflareの設定ファイルや認証情報は不要です。
 
 ```powershell
 cd memocha-mcp-oauth
 npm ci
+npm run type-check
 ```
+
+## 1. デプロイの準備
+
+Cloudflare・GitHubのアカウントを用意します。依存パッケージが未導入の場合は、上記の `npm ci` を実行してください。以下のコマンドは `memocha-mcp-oauth` フォルダ内で実行します。
 
 ソースの `wrangler.example.jsonc` は**公開用のひな形**です。そのままデプロイしないでください。ローカル専用の `wrangler.jsonc` を作成して各自の値を入力します。
 
@@ -83,20 +88,21 @@ npx wrangler secret put MEMOCHA_SYNC_TOKEN
 
 `GITHUB_CLIENT_ID` は一般に公開識別子ですが、運用設定の一部としてSecretへ統一しています。`GITHUB_CLIENT_SECRET`、`COOKIE_ENCRYPTION_KEY`、`MEMOCHA_SYNC_TOKEN` は推測されない値を設定してください。少なくとも同期用トークンは32文字以上必要です。GitHub OAuthの設定はPCとMCPのアクセス先を取り違えないよう注意してください。
 
-## 5. 型チェックとデプロイ
+## 5. デプロイ
+
+型チェックが通り、ご自身のCloudflare環境の準備ができたらデプロイします。
 
 ```powershell
-npm run type-check
 npm run deploy
 ```
 
-型チェックに失敗した場合はデプロイしないでください。必要なら `npx wrangler types` を実行してご自身の環境から型定義を生成できます（生成ファイルは公開対象から除外）。
+必要なら `npx wrangler types` を実行してご自身の環境から型定義を生成できます（生成ファイルは公開対象から除外）。
 
 デプロイ後、`https://ご自身のWorkerのURL/notes` へアクセスし、GitHubでログインできるかテストします。**OAuthログインできても、Windows側の同期設定が正しいとは限りません。**
 
 ## 6. Windowsアプリ側で同期を設定
 
-管理画面 → 設定 → クラウド・連携 → データ同期から、Workerの接続先URLと同期専用キーを設定します。Windows側の送信・受信同期を有効にした後、テスト用付箋を作って送受信を確認してください。
+`MemoCha.exe` または `py start_memocha.py --production` で通常使用モードを起動します。管理画面 → 設定 → クラウド・連携 → データ同期から、Workerの接続先URLと同期専用キーを設定します。Windows側の送信・受信同期を有効にした後、テスト用付箋を作って送受信を確認してください。
 
 ## 7. ChatGPTへ接続
 

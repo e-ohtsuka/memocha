@@ -48,6 +48,7 @@ class LayeringTests(unittest.TestCase):
             finally:
                 if app.winfo_exists():app.close_app()
 
+    @patch("memocha.DEVELOPMENT", False)
     def test_child_page_grab_and_return(self):
         with tempfile.TemporaryDirectory() as td:
             app=MemoChaApp(MemoStorage(Path(td)/'memos.json'),bridge_port=0)

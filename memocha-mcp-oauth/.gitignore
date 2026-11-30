@@ -1,7 +1,1 @@
-node_modules/
-.wrangler/
-wrangler.jsonc
-worker-configuration.d.ts
-.dev.vars*
-.env*
-*.log
+# 公開テンプレートの例外も含め、リポジトリルートの .gitignore で管理する。

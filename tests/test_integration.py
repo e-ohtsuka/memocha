@@ -6,6 +6,7 @@ import os
 import tempfile
 import time
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
 from urllib.request import Request, urlopen
@@ -20,10 +21,27 @@ from memocha import (
     bridge_memo_id,
     memo_colors,
 )
-from memocha_bridge import ValidationError
+from memocha_bridge import ValidationError, write_json_atomic
+from memocha_sync import MemoSync, RemoteEdit, STATE_FILE, fingerprint, sync_payload
+
+
+FORECAST = ("日付\tマーク\t最高\t最低\t降水\t天気\n"
+            "11/29(日)\t☁\t14°\t7°\t0%\t曇り\n"
+            "11/30(月)\t☀\t3°\t-5°\t100%\t晴れ")
 
 
 class UpsertStorageTests(unittest.TestCase):
+    def test_font_mode_loads_legacy_memo_and_leaves_sync_payload_unchanged(self):
+        saved = asdict(Memo.create(body=FORECAST))
+        saved.pop("font_mode")
+        self.assertEqual(Memo.from_dict(saved).font_mode, "auto")
+        self.assertEqual(Memo.from_dict(dict(saved, font_mode="unknown")).font_mode, "auto")
+        self.assertEqual(Memo.from_dict(dict(saved, font_mode="standard")).font_mode, "standard")
+        self.assertEqual(Memo.from_dict(asdict(Memo.create())).font_mode, "auto")
+        changed = asdict(Memo.from_dict(dict(saved, font_mode="monospace")))
+        self.assertEqual(changed["font_mode"], "monospace")
+        self.assertEqual(sync_payload(changed), sync_payload(saved))
+
     def test_same_key_updates_instead_of_creating_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = MemoStorage(Path(tmp) / 'memos.json')
@@ -185,6 +203,75 @@ class LiveDesktopTests(unittest.TestCase):
         self.wait_for(lambda: self.app.storage.find(mid).body == '隠したまま更新')
         self.assertFalse(self.app.storage.find(mid).visible)
         self.assertNotIn(mid, self.app.windows)
+
+    def test_tabular_memo_copy_edit_resize_autosave_and_restart(self):
+        body = FORECAST.replace("曇り", "曇りのち晴れ" * 4)
+        payload = {"key": "forecast", "title": "週間天気予報", "body": body}
+        self.send(payload)
+        memo_id = bridge_memo_id("forecast")
+        self.wait_for(lambda: memo_id in self.app.windows)
+        win = self.app.windows[memo_id]
+        win.geometry(f"270x330+{win.winfo_x()}+{win.winfo_y()}")
+        self.wait_for(win.hscroll.winfo_ismapped)
+        win.body.xview_moveto(1.0)
+        self.app.update()
+        self.assertGreater(win.body.xview()[0], 0)
+        self.assertIsNotNone(win.body.bbox("2.end -1c"))
+        win.geometry(f"1100x330+{win.winfo_x()}+{win.winfo_y()}")
+        self.wait_for(lambda: not win.hscroll.winfo_ismapped())
+        self.assertEqual(win.body.xview(), (0., 1.))
+
+        win.body.tag_add("sel", "1.0", "end-1c")
+        win.body.event_generate("<<Copy>>")
+        self.assertEqual(win.clipboard_get().replace("\r\n", "\n"), body)
+        win.body.delete("1.0", "end-1c")
+        win.body.event_generate("<<Paste>>")
+        self.app.update()
+        self.assertEqual(win.body.get("1.0", "end-1c"), body)
+        win.body.insert("end-1c", "\n12/01(火)\t🌤\t102°\t-12°\t10%\t晴れ時々曇り")
+        self.assertTrue(self.app.set_note_font_mode(win.memo, "monospace"))
+        expected = win.body.get("1.0", "end-1c")
+        self.wait_for(lambda: MemoStorage(self.path / "memos.json").load()[-1].body == expected)
+
+        self.app.close_app()
+        self.app = MemoChaApp(MemoStorage(self.path / "memos.json"), bridge_port=0)
+        self.wait_for(lambda: memo_id in self.app.windows)
+        restored = self.app.windows[memo_id]
+        self.assertEqual(restored.memo.font_mode, "monospace")
+        self.assertEqual(restored.body.get("1.0", "end-1c"), expected)
+        self.assertGreater(restored.body_display.table_width, 0)
+
+    def test_remote_update_reapplies_tags_without_saving_again(self):
+        payload = {"key": "cloud-forecast", "title": "週間天気予報", "body": "取得待ち"}
+        self.send(payload)
+        memo_id = bridge_memo_id("cloud-forecast")
+        self.wait_for(lambda: memo_id in self.app.windows)
+        win = self.app.windows[memo_id]
+        expected = fingerprint(sync_payload(vars(win.memo)))
+        state_file = self.path / STATE_FILE
+        write_json_atomic(state_file, {memo_id: {"revision": 1, "fingerprint": expected}})
+        client = MemoSync(self.path)
+        remote = dict(title=payload["title"], body=FORECAST, color="#303238", revision=2, deleted_at=None)
+        edit = RemoteEdit(memo_id, 1, expected, remote, client)
+        self.app._sync_client = client
+        try:
+            with patch.object(client, "request_sync") as sync, patch.object(self.app, "memo_changed") as changed:
+                self.app._sync_inbox.put(edit)
+                self.wait_for(edit.done.is_set)
+                self.assertTrue(edit.accepted, edit.error)
+                self.assertEqual(win.body.get("1.0", "end-1c"), FORECAST)
+                self.assertGreater(win.body_display.table_width, 0)
+                self.assertEqual(win.body.cget("bg"), "#303238")
+                win._render_body()
+                self.assertTrue(self.app.set_note_font_mode(win.memo, "monospace"))
+                self.assertEqual(MemoStorage(self.path / "memos.json").load()[-1].font_mode, "monospace")
+                self.app.update()
+                self.assertFalse(win.body.edit_modified())
+                changed.assert_not_called()
+                sync.assert_not_called()
+            self.assertEqual(json.loads(state_file.read_text(encoding="utf-8"))[memo_id]["revision"], 2)
+        finally:
+            self.app._sync_client = None
 
 
 if __name__ == '__main__':

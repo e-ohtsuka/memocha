@@ -159,6 +159,7 @@ class TrashUITests(unittest.TestCase):
         self.assertIsNotNone(self.app.storage.find(memo.id))
 
     def test_trash_actions_always_above_list_even_when_resized(self):
+        self.app.show_manager()
         self.app.open_trash()
         dialog = self.app._trash_dialog
         panel = dialog.winfo_children()[0]
@@ -168,6 +169,7 @@ class TrashUITests(unittest.TestCase):
         for size in ('700x480', '540x290'):
             dialog.geometry(size)
             self.app.update()
+            self.assertTrue(dialog.winfo_viewable())
             self.assertEqual(controls.winfo_manager(), 'pack')
             self.assertLess(restore_button.winfo_rooty(), tree.winfo_rooty())
             self.assertGreater(restore_button.winfo_height(), 0)
