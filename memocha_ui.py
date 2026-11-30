@@ -114,8 +114,13 @@ class ToggleRow(tk.Frame):
         self.switch.pack(side='right', padx=(12,0))
         for widget in (self, left, self.title_label, self.switch):
             widget.bind('<Button-1>', self.toggle)
-        self.variable.trace_add('write', self._redraw)
+        self._trace = self.variable.trace_add('write', self._redraw)
         self._redraw()
+
+    def destroy(self) -> None:
+        # ダイアログを閉じた後にTcl側からこの行が参照されないよう監視を解除する。
+        self.variable.trace_remove('write', self._trace)
+        super().destroy()
 
     def toggle(self, _event=None) -> None:
         if not self.disabled:
@@ -149,8 +154,12 @@ class ChoiceRow(tk.Frame):
         self.caption.pack(side='left')
         for w in (self, self.mark, self.caption):
             w.bind('<Button-1>', self.select)
-        self.variable.trace_add('write', self._refresh)
+        self._trace = self.variable.trace_add('write', self._refresh)
         self._refresh()
+
+    def destroy(self) -> None:
+        self.variable.trace_remove('write', self._trace)
+        super().destroy()
 
     def select(self, _event=None):
         self.variable.set(self.value)

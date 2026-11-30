@@ -1,4 +1,4 @@
-"""MemoCha: Windows desktop sticky notes, version 0.7.12.
+"""MemoCha: Windows desktop sticky notes, version 0.7.13.
 
 Python 3.10+ / Tkinter; Windows system tray requires pystray + Pillow.
 Local inbox and an optional HTTPS relay receiver are integrated.
@@ -6,6 +6,7 @@ Local inbox and an optional HTTPS relay receiver are integrated.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import queue
@@ -21,9 +22,10 @@ import uuid
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import font as tkfont, messagebox, ttk
 
 from memocha_dpi import (enable_system_dpi_awareness, display_scale, to_device, to_logical)
+from memocha_rich_text import RichTextDisplay
 from memocha_ui import (BG as UI_BG, CARD as UI_CARD, BORDER as UI_BORDER,
                         NAVY as UI_NAVY, INK as UI_INK, MUTED as UI_MUTED,
                         SURFACE_ALT as UI_SURFACE_ALT, BLUE as UI_BLUE, FIELD as UI_FIELD,
@@ -31,7 +33,10 @@ from memocha_ui import (BG as UI_BG, CARD as UI_CARD, BORDER as UI_BORDER,
                         ModernDialog, NotePopupMenu, ToggleRow, ChoiceRow,
                         section as ui_section, field as ui_field,
                         action_button as ui_action_button, pin_photo)
-from memocha_bridge import MemoChaInbox, load_or_create_token, make_server
+from memocha_bridge import (DEVELOPMENT_BRIDGE_PORT, PRODUCTION_BRIDGE_PORT,
+                            MemoChaInbox, app_data_directory,
+                            block_development_network, development_data_dir,
+                            load_or_create_token, make_server)
 from memocha_sync import (MemoSync, RemoteEdit, RemoteCreate, RemoteTrash, RemoteRestore,
                           apply_remote_trash_to_storage, apply_remote_restore_to_storage, apply_remote_to_storage,
                           apply_remote_create_to_storage,
@@ -40,8 +45,21 @@ from memocha_cloud import (CloudReceiver, CloudConfigError, load_cloud_config,
                            load_cloud_settings, save_cloud_settings)
 
 APP_NAME = "メモチャ"
-VERSION = "0.7.12"  # DPI-aware Windows + refined mobile UI
+VERSION = "0.7.13"
 FONT_NAME = "Meiryo UI" if sys.platform == "win32" else "Noto Sans CJK JP"
+BODY_FONT_MODES = (
+    ("auto", "自動選択（推奨）"),
+    ("standard", "標準フォント"),
+    ("monospace", "等幅フォント"),
+)
+BODY_FONT_SIZE = 11  # 本文サイズはポイント指定。DPIに合わせてTkが調整する。
+# 日本語の字形と半角文字の固定幅を両立する順。追加する場合は等幅を確認し、優先順に並べる。
+WINDOWS_MONOSPACE_FONTS = (
+    ("BIZ UDゴシック", "normal"),
+    ("BIZ UDGothic", "normal"),
+    ("ＭＳ ゴシック", "bold"),  # 旧来の書体は太字で線の細さを補う。
+    ("MS Gothic", "bold"),
+)
 COLORS: dict[str, tuple[str, str]] = {
     "クリーム": ("#FFF6D8", "#FBE3A0"),
     "ピンク": ("#FFF0F2", "#F9D4DE"),
@@ -145,14 +163,17 @@ def now_text() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+DEVELOPMENT = not getattr(sys, "frozen", False)
+
+
+def _development_label() -> str:
+    return "[開発版] " if DEVELOPMENT else ""
+
+
 def app_data_dir() -> Path:
-    """Use %APPDATA% on Windows, a dot-folder on other systems."""
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA")
-        if base:
-            return Path(base) / "MemoCha"
-        return Path.home() / "AppData" / "Roaming" / "MemoCha"
-    return Path.home() / ".memocha"
+    if DEVELOPMENT:
+        return development_data_dir()
+    return app_data_directory(development=False)
 
 
 # Windows startup is opt-in and scoped to the signed-in user only.
@@ -171,6 +192,8 @@ def _windows_registry():
 
 def autostart_enabled() -> bool:
     """Return whether the current user's Windows Run entry is registered."""
+    if DEVELOPMENT:
+        return False
     winreg = _windows_registry()
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _AUTOSTART_REGISTRY_PATH,
@@ -196,10 +219,7 @@ def _autostart_command() -> str:
             raise FileNotFoundError(f"起動用exeが見つかりません：{executable}")
         return subprocess.list2cmdline([str(executable)])
 
-    source_dir = Path(__file__).resolve().parent
-    launcher = source_dir / "MemoCha.pyw"
-    if not launcher.is_file():
-        launcher = source_dir / "memocha.py"
+    launcher = Path(__file__).resolve().with_name("start_memocha.py")
     if not launcher.is_file():
         raise FileNotFoundError(f"MemoChaの起動ファイルが見つかりません：{launcher}")
 
@@ -210,11 +230,14 @@ def _autostart_command() -> str:
         interpreter = base.with_name("pythonw.exe")
     if not interpreter.is_file():
         raise FileNotFoundError("pythonw.exeが見つかりません。Pythonのインストールを確認してください。")
-    return subprocess.list2cmdline([str(interpreter.resolve()), str(launcher)])
+    # サインイン後のソース起動でも通常使用モードを明示する。
+    return subprocess.list2cmdline([str(interpreter.resolve()), str(launcher), "--production"])
 
 
 def set_autostart(enabled: bool) -> None:
     """Manage only MemoCha's HKCU Run value. Never touch other startup apps."""
+    if DEVELOPMENT:
+        raise PermissionError("開発版では Windows の自動起動設定を変更できません。")
     winreg = _windows_registry()
     if enabled:
         command = _autostart_command()
@@ -248,6 +271,7 @@ class Memo:
     created_at: str
     updated_at: str
     pin_level: int = 0  # 0=OFF, 1=ON, 2=TOP
+    font_mode: str = "auto"  # 付箋ごとのPC表示設定
 
     @classmethod
     def create(cls, title: str = "新しいメモ", body: str = "", index: int = 0) -> "Memo":
@@ -273,7 +297,7 @@ class Memo:
         if not isinstance(obj, dict):
             raise ValueError("メモの形式が正しくありません")
         expected = {f.name for f in fields(cls)}
-        if not (expected - {"pin_level"}).issubset(obj):
+        if not (expected - {"pin_level", "font_mode"}).issubset(obj):
             raise ValueError("メモに必須項目がありません")
         values = {k: obj[k] for k in expected if k in obj}
         if type(obj.get("pinned")) is not bool or type(obj.get("visible")) is not bool:
@@ -288,6 +312,9 @@ class Memo:
         if type(values["pin_level"]) is not int or values["pin_level"] not in (0, 1, 2):
             raise ValueError("ピン状態が不正です")
         values["pinned"] = values["pin_level"] > 0
+        # 従来の標準・等幅の保存値を引き継ぐ。項目がない付箋と未知の値は自動選択にする。
+        if not any(values.get("font_mode") == mode for mode, _ in BODY_FONT_MODES):
+            values["font_mode"] = "auto"
         if not all(type(values[k]) is bool for k in ("pinned", "visible")):
             raise ValueError("メモの表示状態が不正です")
         values["width"] = max(270, min(values["width"], 1500))
@@ -540,6 +567,7 @@ class MemoWindow(tk.Toplevel):
     MIN_WIDTH = 270
     MIN_HEIGHT = 245
     PAD = 7
+    SCROLLBAR_WIDTH = 12  # 96 DPIでの太さ。変更すると両方向に反映する。
     # Windows chroma-key is used only outside the rounded note shape.
     TRANSPARENT = "#FF00FE"
     ALTERNATE_TRANSPARENT = "#FF00FD"
@@ -552,6 +580,7 @@ class MemoWindow(tk.Toplevel):
         self.app = app
         self.memo = memo
         self._geometry_job: str | None = None
+        self._title_trace: str | None = None
         self._initializing = True
         self._drag_origin: tuple[int, int, int, int] | None = None
         self._resize_origin: tuple[int, int, int, int] | None = None
@@ -560,13 +589,13 @@ class MemoWindow(tk.Toplevel):
 
         self.withdraw()
         self.overrideredirect(True)
-        self.title(f"メモチャ | {memo.title}")
+        self.title(f"{_development_label()}メモチャ | {memo.title}")
         self.geometry(self._safe_geometry())
         self.protocol("WM_DELETE_WINDOW", self._hide)
         self._set_icon()
         self._make_borderless_surface()
         self._paint_pin()
-        self.title_var.trace_add("write", self._title_changed)
+        self._title_trace = self.title_var.trace_add("write", self._title_changed)
         self.body.bind("<<Modified>>", self._body_modified)
         self.body.edit_modified(False)
         self.bind("<Configure>", self._configured)
@@ -579,6 +608,16 @@ class MemoWindow(tk.Toplevel):
         # New notes inherit the app-wide temporary mouse-passthrough mode.
         if self.app.mouse_passthrough:
             self.apply_mouse_passthrough(True)
+
+    def destroy(self) -> None:
+        # 変数監視はウィジェットの破棄だけでは解除されず、付箋への参照がTcl側に残る。
+        if self._title_trace is not None:
+            self.title_var.trace_remove("write", self._title_trace)
+            self._title_trace = None
+        if self._geometry_job is not None:
+            self.after_cancel(self._geometry_job)
+            self._geometry_job = None
+        super().destroy()
 
     def apply_mouse_passthrough(self, enabled: bool) -> None:
         set_windows_mouse_passthrough(self, enabled)
@@ -620,6 +659,10 @@ class MemoWindow(tk.Toplevel):
         self.surface = tk.Frame(self.sheet, bg=bg, borderwidth=0)
         self._surface_id = self.sheet.create_window(self.PAD+3, self.PAD+3, anchor="nw", window=self.surface)
         self.header = tk.Frame(self.surface, bg=bg, padx=5, pady=2)
+        self.development_label: tk.Label | None = None
+        if DEVELOPMENT:
+            self.development_label = tk.Label(self.header, text="開発版", bg=bg, font=(FONT_NAME, 9, "bold"))
+            self.development_label.pack(side="left", padx=(3, 5))
         self.header.pack(fill="x", pady=(3, 3))
         # No separate title bar. The grip, title and subtle actions live INSIDE the sticky note.
         self.grip = tk.Label(self.header, text="⋮⋮", fg="#8A807B", bg=bg, font=(FONT_NAME, 13), cursor="fleur")
@@ -647,14 +690,26 @@ class MemoWindow(tk.Toplevel):
 
         self.body_frame = tk.Frame(self.surface, bg=bg, padx=6, pady=5)
         self.body_frame.pack(fill="both", expand=True)
-        self.scroll = tk.Scrollbar(self.body_frame, relief="flat", borderwidth=0, width=11)
-        self.scroll.pack(side="right", fill="y")
+        self.scroll = ttk.Scrollbar(self.body_frame, orient="vertical")
+        self.hscroll = ttk.Scrollbar(self.body_frame, orient="horizontal")
+        # 表示を切り替えるたびに本文を再折り返しすると、縦横の判定が振動する。
+        # 両端に一定の余白を取り、スクロールバーの表示にかかわらず本文の寸法を保つ。
+        gutter = to_device(self.SCROLLBAR_WIDTH, self.app.dpi_scale)
+        self.body_frame.rowconfigure(0, weight=1)
+        self.body_frame.rowconfigure(1, minsize=gutter)
+        self.body_frame.columnconfigure(0, weight=1)
+        self.body_frame.columnconfigure(1, minsize=gutter)
         self.body = tk.Text(self.body_frame, wrap="word", relief="flat", borderwidth=0,
-                            bg=bg, fg="#24252B", font=(FONT_NAME, 11), insertbackground="#24252B",
+                            bg=bg, fg="#24252B", font=(FONT_NAME, BODY_FONT_SIZE), insertbackground="#24252B",
                             padx=1, pady=4, width=1, height=6, undo=True,
-                            highlightthickness=0, yscrollcommand=self.scroll.set)
-        self.body.pack(side="left", fill="both", expand=True)
+                            highlightthickness=0, yscrollcommand=self._update_body_vscroll,
+                            xscrollcommand=self.hscroll.set)
+        self.body.grid(row=0, column=0, sticky="nsew")
         self.scroll.configure(command=self.body.yview)
+        self.hscroll.configure(command=self.body.xview)
+        self.body_display = RichTextDisplay(self.body)
+        self.body.bind("<Configure>", self._update_body_hscroll)
+        self._configure_body_font()
         self.body.insert("1.0", self.memo.body)
 
         # 最小限のリサイズグリップだけ残す。保存はこれまでどおり自動。
@@ -743,7 +798,12 @@ class MemoWindow(tk.Toplevel):
         title_fg = foreground or "#333034"
         body_fg = foreground or "#24252B"
         self.title_entry.configure(fg=title_fg, insertbackground=title_fg)
+        if self.development_label is not None:
+            # ラベルもタイトルと同じ配色で、付箋の色を変更したときに更新する。
+            self.development_label.configure(bg=bg, fg=title_fg)
         self.body.configure(fg=body_fg, insertbackground=body_fg)
+        self._paint_body_scrollbars(foreground == "#FFFFFF")
+        self._render_body()
         self.grip.configure(fg=foreground or "#8A807B")
         self.size_grip.itemconfigure("all", fill=foreground or "#867D7A")
         self.seam.configure(bg=accent)
@@ -756,10 +816,11 @@ class MemoWindow(tk.Toplevel):
         self._initializing = True
         try:
             self.title_var.set(self.memo.title)
-            self.title(f"メモチャ | {self.memo.title}")
-            self.body.delete("1.0", tk.END)
-            self.body.insert("1.0", self.memo.body)
-            self.body.edit_modified(False)
+            self.title(f"{_development_label()}メモチャ | {self.memo.title}")
+            if self.body.get("1.0", "end-1c") != self.memo.body:
+                self.body.delete("1.0", tk.END)
+                self.body.insert("1.0", self.memo.body)
+                self.body.edit_modified(False)
             self.color_var.set(self.memo.color)
             self._paint_color_widgets()
             self._paint_pin()
@@ -835,7 +896,7 @@ class MemoWindow(tk.Toplevel):
         title = self.title_var.get()[:100]
         if self.memo.title != title:
             self.memo.title = title
-            self.title(f"メモチャ | {title}")
+            self.title(f"{_development_label()}メモチャ | {title}")
             self.app.memo_changed(self.memo)
 
     def _body_modified(self, _event: object) -> None:
@@ -843,9 +904,71 @@ class MemoWindow(tk.Toplevel):
             return
         self.body.edit_modified(False)
         body = self.body.get("1.0", "end-1c")
+        self._render_body()
         if self.memo.body != body:
             self.memo.body = body
             self.app.memo_changed(self.memo)
+
+    def _configure_body_font(self) -> None:
+        # 自動選択の等幅表示はコード部分だけに適用するので、本文全体の初期書体は標準にする。
+        font = self._monospace_font() if self.memo.font_mode == "monospace" else (FONT_NAME, BODY_FONT_SIZE, "normal")
+        self.body.configure(font=font)
+
+    def _monospace_font(self) -> tuple[str, int, str]:
+        if sys.platform == "win32":
+            installed = {name.casefold(): name for name in tkfont.families(root=self)}
+            for candidate, weight in WINDOWS_MONOSPACE_FONTS:
+                if resolved := installed.get(candidate.casefold()):
+                    return resolved, BODY_FONT_SIZE, weight
+        # 日本語の候補がなければTkの固定幅書体を使う。
+        family = tkfont.nametofont("TkFixedFont", root=self).actual("family")
+        return family, BODY_FONT_SIZE, "bold" if sys.platform == "win32" else "normal"
+
+    def _render_body(self) -> None:
+        # タグだけを更新する。本文・変更時刻・同期対象のデータには触れない。
+        self.body_display.apply(self._monospace_font if self.memo.font_mode == "auto" else None)
+        self._update_body_hscroll()
+
+    def _paint_body_scrollbars(self, dark: bool) -> None:
+        # 視認性を調整するときは、明・暗それぞれの溝、つまみ、操作中の色を一緒に変更する。
+        if dark:
+            scheme, trough, thumb, active = "Dark", "#303640", "#AAB3C2", "#E5EAF1"
+        else:
+            scheme, trough, thumb, active = "Light", "#E8E9ED", "#646A76", "#414856"
+        style = ttk.Style(self)
+        size = to_device(self.SCROLLBAR_WIDTH, self.app.dpi_scale)
+        for bar, orientation in ((self.scroll, "Vertical"), (self.hscroll, "Horizontal")):
+            name = f"{scheme}.MemoCha.{orientation}.TScrollbar"
+            if str(style.configure(name, "arrowsize")) != str(size):
+                style.configure(name, background=thumb, troughcolor=trough, bordercolor=trough,
+                                lightcolor=thumb, darkcolor=thumb, arrowcolor=trough,
+                                arrowsize=size, borderwidth=0, relief="flat")
+                style.map(name, background=[("pressed", active), ("active", active)])
+            bar.configure(style=name)
+
+    def _update_body_vscroll(self, first: str, last: str) -> None:
+        self.scroll.set(first, last)
+        overflow = float(first) > 0 or float(last) < 1
+        shown = bool(self.scroll.winfo_manager())
+        if overflow and not shown:
+            gutter = to_device(self.SCROLLBAR_WIDTH, self.app.dpi_scale)
+            self.scroll.place(relx=1, x=-gutter, width=gutter, relheight=1, height=-gutter)
+        elif shown and not overflow:
+            self.scroll.place_forget()
+
+    def _update_body_hscroll(self, _event: tk.Event | None = None) -> None:
+        # 表全体の実測幅で判定し、縦スクロールで表示行が変わっても点滅させない。
+        if self.body.winfo_width() <= 1:
+            return
+        padding = self.body.winfo_pixels(self.body.cget("padx"))
+        viewport = self.body.winfo_width() - 2 * padding
+        overflow = self.body_display.table_width > max(0, viewport)
+        shown = bool(self.hscroll.winfo_manager())
+        if overflow and not shown:
+            gutter = to_device(self.SCROLLBAR_WIDTH, self.app.dpi_scale)
+            self.hscroll.place(rely=1, y=-gutter, height=gutter, relwidth=1, width=-gutter)
+        elif shown and not overflow:
+            self.hscroll.place_forget()
 
     def _paint_pin(self) -> None:
         if not hasattr(self, "pin_button"):
@@ -905,7 +1028,9 @@ class MemoWindow(tk.Toplevel):
 class MemoChaApp(tk.Tk):
     """Small control panel for managing the desktop sticky note windows."""
 
-    def __init__(self, storage: MemoStorage | None = None, bridge_port: int = 8765):
+    def __init__(self, storage: MemoStorage | None = None, bridge_port: int | None = None):
+        if DEVELOPMENT and bridge_port == PRODUCTION_BRIDGE_PORT:
+            raise ValueError("8765 は通常使用モード専用です。")
         super().__init__()
         # 画面の瞬間表示（起動時のちらつき）を防ぐ。
         self.withdraw()
@@ -919,7 +1044,8 @@ class MemoChaApp(tk.Tk):
         self._bridge_server = None
         self._bridge_thread: threading.Thread | None = None
         self._bridge_job: str | None = None
-        self._bridge_port = bridge_port
+        default_port = DEVELOPMENT_BRIDGE_PORT if DEVELOPMENT else PRODUCTION_BRIDGE_PORT
+        self._bridge_port = default_port if bridge_port is None else bridge_port
         self._cloud_receiver: CloudReceiver | None = None
         self._sync_client: MemoSync | None = None
         self._sync_inbox: queue.Queue[RemoteEdit] = queue.Queue()
@@ -927,7 +1053,7 @@ class MemoChaApp(tk.Tk):
         self._startup_lift_job: str | None = None
         self._startup_display_job: str | None = None
         self.visibility_settings = VisibilitySettings(self.storage.file_path.parent)
-        self.title(f"MemoCha | 管理  v{VERSION}")
+        self.title(f"{_development_label()}MemoCha | 管理  v{VERSION}")
         # Give high-DPI glyphs adequate space without enlarging saved note data.
         self.dpi_scale = display_scale(self)
         sc = self.dpi_scale
@@ -1065,7 +1191,9 @@ class MemoChaApp(tk.Tk):
             self.show_manager()
 
     def _drain_tray_commands(self) -> None:
-        self._tray_poll_job = None
+        if self._tray_poll_job is not None:
+            self.after_cancel(self._tray_poll_job)
+            self._tray_poll_job = None
         try:
             while True:
                 command = self._tray_commands.get_nowait()
@@ -1140,7 +1268,7 @@ class MemoChaApp(tk.Tk):
             def quit_callback(_icon, _item):
                 self._tray_commands.put("quit")
             self._tray_icon = pystray.Icon(
-                "MemoCha", icon_image, "メモチャ",
+                "MemoCha", icon_image, f"{_development_label()}メモチャ",
                 menu=pystray.Menu(
                     pystray.MenuItem("管理画面を開く", open_callback, default=True),
                     pystray.MenuItem("新しい付箋", new_callback),
@@ -1188,6 +1316,8 @@ class MemoChaApp(tk.Tk):
 
     def _start_sync_client(self) -> None:
         """Start outbound sync only when separately opted in."""
+        if DEVELOPMENT:
+            return
         try:
             options = load_sync_settings(self.bridge_inbox.directory)
             if options['enabled']:
@@ -1277,6 +1407,9 @@ class MemoChaApp(tk.Tk):
 
     def open_sync_settings(self, parent: tk.Misc | None = None) -> None:
         """PC ⇄ cloud synchronization, in a single well-labelled advanced view."""
+        if DEVELOPMENT:
+            messagebox.showinfo("MemoCha 開発版", "クラウド接続は無効です。", parent=parent or self)
+            return
         previous = parent if isinstance(parent, ModernDialog) else None
         dialog = ModernDialog(self, 'データ同期',
                               'PCとスマホの付箋を安全にやり取りします', 650, 640,
@@ -1339,6 +1472,8 @@ class MemoChaApp(tk.Tk):
 
     def _start_cloud_receiver(self) -> None:
         """Only start cloud polling when the user configured a secure relay."""
+        if DEVELOPMENT:
+            return
         try:
             config = load_cloud_config(self.bridge_inbox.directory)
             if config is not None:
@@ -1464,6 +1599,8 @@ class MemoChaApp(tk.Tk):
         self.visibility_button.pack(side="left", padx=(0, 5))
         self.edit_button = ttk.Button(toolbar, text="編集", command=self.edit_selected)
         self.edit_button.pack(side="left", padx=(0, 5))
+        self.details_button = ttk.Button(toolbar, text="詳細設定", command=self.open_note_details)
+        self.details_button.pack(side="left", padx=(0, 5))
         self.delete_button = ttk.Button(toolbar, text="削除", command=self.delete_selected)
         self.delete_button.pack(side="left")
         ttk.Button(toolbar, text="ゴミ箱", command=self.open_trash).pack(side="left", padx=(12, 0))
@@ -1482,6 +1619,43 @@ class MemoChaApp(tk.Tk):
                                       fg=UI_MUTED, bg=UI_CARD)
         self.bridge_status.pack(side="right", padx=(8, 12))
 
+    def open_note_details(self) -> None:
+        memo_id = self._selected_id()
+        memo = self.storage.find(memo_id) if memo_id else None
+        if memo is None:
+            return
+        dialog = ModernDialog(self, "付箋の詳細設定", "選択した付箋の本文表示を設定します。", 560, 350)
+        choice = tk.StringVar(master=dialog, value=memo.font_mode)
+        settings = ui_section(dialog.body, "本文フォント",
+                              "自動選択では、メモの内容に応じて適切なフォントで表示します。")
+        settings.pack(fill="x")
+        for mode, label in BODY_FONT_MODES:
+            ChoiceRow(settings, label, choice, mode).pack(fill="x", pady=1)
+
+        def save_details() -> None:
+            current = self.storage.find(memo.id)
+            if current is None or self.set_note_font_mode(current, choice.get()):
+                dialog.close()
+
+        footer = dialog.footer()
+        ui_action_button(footer, "キャンセル", dialog.close).pack(side="right", padx=(8, 0))
+        ui_action_button(footer, "設定を保存", save_details, primary=True).pack(side="right")
+
+    def set_note_font_mode(self, memo: Memo, mode: str) -> bool:
+        previous = memo.font_mode
+        if previous == mode:
+            return True
+        # PC側の表示設定だけを保存し、本文・更新日時・クラウド同期には触れない。
+        memo.font_mode = mode
+        if not self.save_local():
+            memo.font_mode = previous
+            return False
+        win = self.windows.get(memo.id)
+        if win is not None and win.winfo_exists():
+            win._configure_body_font()
+            win._render_body()
+        return True
+
     def open_settings(self) -> None:
         """Main settings: frequent choices above, network details one level below."""
         dialog = ModernDialog(self, '設定', '表示と起動を調整します。高度な通信設定は下の項目へ。', 670, 670)
@@ -1491,7 +1665,7 @@ class MemoChaApp(tk.Tk):
         autostart_error = None
         if sys.platform == 'win32':
             try:
-                autostart_var.set(autostart_enabled())
+                autostart_var.set(not DEVELOPMENT and autostart_enabled())
             except OSError as exc:
                 autostart_error = str(exc)
 
@@ -1500,7 +1674,7 @@ class MemoChaApp(tk.Tk):
         def save_settings() -> None:
             try:
                 self.visibility_settings.set_startup_mode(choice.get())
-                if sys.platform == 'win32' and autostart_error is None:
+                if sys.platform == 'win32' and not DEVELOPMENT and autostart_error is None:
                     set_autostart(autostart_var.get())
             except (OSError,ValueError) as exc:
                 messagebox.showerror('設定を保存できません', str(exc), parent=dialog)
@@ -1522,7 +1696,7 @@ class MemoChaApp(tk.Tk):
         row = ToggleRow(system,'Windowsサインイン時に自動起動',autostart_var,
                         autostart_error or '自分のアカウントだけに適用されます。')
         row.pack(fill='x',pady=(5,1))
-        if sys.platform != 'win32' or autostart_error is not None:
+        if sys.platform != 'win32' or DEVELOPMENT or autostart_error is not None:
             row.disabled = True
             row.switch.configure(cursor='arrow')
 
@@ -1546,6 +1720,9 @@ class MemoChaApp(tk.Tk):
 
     def open_receiver_settings(self, parent: tk.Misc | None = None) -> None:
         """Optional external receiver settings, kept separate from normal sync."""
+        if DEVELOPMENT:
+            messagebox.showinfo("MemoCha 開発版", "クラウド接続は無効です。", parent=parent or self)
+            return
         previous = parent if isinstance(parent, ModernDialog) else None
         dialog = ModernDialog(self, '外部メモ受信',
                               '外部サービスからの受信が必要な場合のみ設定します', 650, 590,
@@ -1708,10 +1885,12 @@ class MemoChaApp(tk.Tk):
         if memo is None:
             self.visibility_button.configure(text="表示", state="disabled")
             self.edit_button.configure(state="disabled")
+            self.details_button.configure(state="disabled")
             self.delete_button.configure(state="disabled")
         else:
             self.visibility_button.configure(text="隠す" if memo.visible else "表示", state="normal")
             self.edit_button.configure(state="normal")
+            self.details_button.configure(state="normal")
             self.delete_button.configure(state="normal")
 
         bulk_active = self.visibility_settings.snapshot is not None
@@ -2076,12 +2255,17 @@ class MemoChaApp(tk.Tk):
         if self._save_job:
             self.after_cancel(self._save_job)
             self._save_job = None
+        if self.save_local() and self._sync_client is not None:
+            self._sync_client.request_sync()
+
+    def save_local(self) -> bool:
         try:
             self.storage.save()
-            if self._sync_client is not None:
-                self._sync_client.request_sync()
         except (OSError, TypeError, ValueError) as exc:
             messagebox.showerror("保存に失敗しました", f"メモを保存できませんでした。\n\n{exc}", parent=self)
+            return False
+        return True
+
     def open_folder(self) -> None:
         path = self.storage.file_path.parent
         path.mkdir(parents=True, exist_ok=True)
@@ -2160,6 +2344,9 @@ class MemoChaApp(tk.Tk):
 
 
 def main() -> None:
+    if DEVELOPMENT:
+        app_data_dir()
+        sys.addaudithook(block_development_network)
     # MUST run before the first Tk window; Windows otherwise bitmap-upscales
     # the whole app (blurry text at 125%/150%/200%). No UI polling needed.
     enable_system_dpi_awareness()
@@ -2168,5 +2355,17 @@ def main() -> None:
         app.mainloop()
 
 
-if __name__ == "__main__":
+def launch(argv: list[str] | None = None) -> None:
+    global DEVELOPMENT
+    # 配布EXEの既定動作は従来どおり。ソースを通常使用するときだけ明示指定する。
+    DEVELOPMENT = not getattr(sys, "frozen", False)
+    if DEVELOPMENT:
+        parser = argparse.ArgumentParser(description="MemoCha デスクトップ付箋", allow_abbrev=False)
+        parser.add_argument("--production", action="store_true",
+                            help="従来の保存先と連携設定を使う通常使用モードで起動する")
+        DEVELOPMENT = not parser.parse_args(argv).production
     main()
+
+
+if __name__ == "__main__":
+    launch()

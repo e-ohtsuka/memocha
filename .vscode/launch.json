@@ -1,0 +1,13 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "MemoCha (開発版)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/start_memocha.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
