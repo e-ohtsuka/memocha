@@ -1251,7 +1251,8 @@ class MemoChaApp(tk.Tk):
             return
         try:
             with Image.open(APP_ICON) as icon:
-                icon_image = icon.ico.getimage((32, 32))
+                # pystray が別スレッドで使う前に、ICO から画素を読み込む。
+                icon_image = icon.ico.getimage((32, 32)).copy()
             def open_callback(_icon, _item):
                 self._tray_commands.put("open")
             def new_callback(_icon, _item):
