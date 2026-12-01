@@ -1,4 +1,4 @@
-# <img src="memocha-mcp-oauth/src/memocha-32.png" width="32" height="32" alt=""> MemoCha（メモチャ）
+# <img src="memocha-mcp-oauth/src/memocha-192.png" width="32" height="32" alt=""> MemoCha（メモチャ）
 
 ### ChatGPTに話す。メモが残る。PCでも、スマホでも。
 
