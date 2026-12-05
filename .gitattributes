@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# シェルが解釈する shebang を Windows のチェックアウトでも LF に保つ。
+/.githooks/* text eol=lf
+*.sh text eol=lf
+*.bash text eol=lf

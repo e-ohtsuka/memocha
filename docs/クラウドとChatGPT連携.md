@@ -26,13 +26,14 @@ npm run type-check
 
 Cloudflare・GitHubのアカウントを用意します。依存パッケージが未導入の場合は、上記の `npm ci` を実行してください。以下のコマンドは `memocha-mcp-oauth` フォルダ内で実行します。
 
-ソースの `wrangler.example.jsonc` は**公開用のひな形**です。そのままデプロイしないでください。ローカル専用の `wrangler.jsonc` を作成して各自の値を入力します。
+ソースの `wrangler.example.jsonc` は公開用のひな形です。開発リポジトリの外に専用フォルダを作成し、実設定を配置してください。既定の参照先は、開発リポジトリの隣の `memocha-secrets` です。
 
 ```powershell
-Copy-Item .\wrangler.example.jsonc .\wrangler.jsonc
+$env:MEMOCHA_SECRETS_DIR = (Resolve-Path ..\..\memocha-secrets).Path
+$workerConfig = Join-Path $env:MEMOCHA_SECRETS_DIR 'cloudflare\production\wrangler.jsonc'
 ```
 
-この `wrangler.jsonc` は `.gitignore` により公開対象外です。
+新規の場合は専用ディレクトリを作り、ひな形から設定を作成します。開発用は `cloudflare/development/wrangler.jsonc` を使い、専用の OAuth・D1・KV を用意します。開発用の秘密が必要な場合は開発設定の隣の `.dev.vars` に置きます。 `npm run dev` はループバックの HTTPS で起動するので、開発時の `MCP_RESOURCE` は `https://127.0.0.1:8787/mcp` を指定します。 `npm run check:production` と `npm run check:development` は起動せずに設定を検査します。
 
 ## 2. D1とKVを作成する
 
@@ -64,8 +65,8 @@ npx wrangler kv namespace create OAUTH_KV
 **新規の空のDBだけ**に次を順に実行します。
 
 ```powershell
-npx wrangler d1 execute memocha-db --remote --file=./migrations/0001_synced_notes.sql
-npx wrangler d1 execute memocha-db --remote --file=./migrations/0002_pin_level.sql
+npx wrangler d1 execute memocha-db --config "$workerConfig" --remote --file=./migrations/0001_synced_notes.sql
+npx wrangler d1 execute memocha-db --config "$workerConfig" --remote --file=./migrations/0002_pin_level.sql
 ```
 
 `0002`は一度だけです。既存のデータベースへ再実行すると列の重複エラーになります。既存DBを使う場合は事前にD1をバックアップし、`PRAGMA table_info(synced_notes);` で列の有無を確認してください。`0001`はこの公開用に整理した新規作成向けSQLであり、実運用の古いDBからの移行には使用しません。
@@ -80,10 +81,10 @@ GitHubの設定画面でOAuth Appを作ります。
 CloudflareのWorkerに次の4つを**Secret**として保存します。**値はソースコード、README、チャット、GitHubへ貼り付けないでください。**
 
 ```powershell
-npx wrangler secret put GITHUB_CLIENT_ID
-npx wrangler secret put GITHUB_CLIENT_SECRET
-npx wrangler secret put COOKIE_ENCRYPTION_KEY
-npx wrangler secret put MEMOCHA_SYNC_TOKEN
+npx wrangler secret put GITHUB_CLIENT_ID --config "$workerConfig"
+npx wrangler secret put GITHUB_CLIENT_SECRET --config "$workerConfig"
+npx wrangler secret put COOKIE_ENCRYPTION_KEY --config "$workerConfig"
+npx wrangler secret put MEMOCHA_SYNC_TOKEN --config "$workerConfig"
 ```
 
 `GITHUB_CLIENT_ID` は一般に公開識別子ですが、運用設定の一部としてSecretへ統一しています。`GITHUB_CLIENT_SECRET`、`COOKIE_ENCRYPTION_KEY`、`MEMOCHA_SYNC_TOKEN` は推測されない値を設定してください。少なくとも同期用トークンは32文字以上必要です。GitHub OAuthの設定はPCとMCPのアクセス先を取り違えないよう注意してください。
@@ -96,13 +97,13 @@ npx wrangler secret put MEMOCHA_SYNC_TOKEN
 npm run deploy
 ```
 
-必要なら `npx wrangler types` を実行してご自身の環境から型定義を生成できます（生成ファイルは公開対象から除外）。
+必要なら `npm run cf-typegen` で開発設定から型定義を生成できます。生成ファイルは公開対象から除外します。
 
 デプロイ後、`https://ご自身のWorkerのURL/notes` へアクセスし、GitHubでログインできるかテストします。**OAuthログインできても、Windows側の同期設定が正しいとは限りません。**
 
 ## 6. Windowsアプリ側で同期を設定
 
-`MemoCha.exe` または `py start_memocha.py --production` で通常使用モードを起動します。管理画面 → 設定 → クラウド・連携 → データ同期から、Workerの接続先URLと同期専用キーを設定します。Windows側の送信・受信同期を有効にした後、テスト用付箋を作って送受信を確認してください。
+`MemoCha.exe` または `.\scripts\memocha-python.ps1 start_memocha.py --production` で通常使用モードを起動します。管理画面 → 設定 → クラウド・連携 → データ同期から、Workerの接続先URLと同期専用キーを設定します。Windows側の送信・受信同期を有効にした後、テスト用付箋を作って送受信を確認してください。
 
 ## 7. ChatGPTへ接続
 

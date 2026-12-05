@@ -1,0 +1,10 @@
+#!/bin/sh
+# GitHub Desktop も Git のフックを起動する。Python がなければコミットを止める。
+set -eu
+root="$(git rev-parse --show-toplevel)"
+configured="$(git config --local --get memocha.securityPython || true)"
+if [ -n "$configured" ]; then
+    exec "$configured" -X utf8 -B "$root/security_check.py" --staged
+fi
+echo "FAIL: install the hook and select an installed Python 3.14.5 with scripts/memocha-python.ps1 -InstallHook" >&2
+exit 1

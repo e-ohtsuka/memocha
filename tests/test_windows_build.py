@@ -72,6 +72,7 @@ class TkBundleTests(unittest.TestCase):
             root = Path(work)
             output = root / "dist"
             output.mkdir()
+            (root / "memocha.py").write_text('VERSION = "0.0.1"\n', encoding="utf-8")
             final = output / "MemoCha.exe"
             final.write_bytes(b"existing executable")
 
@@ -102,6 +103,7 @@ class TkBundleTests(unittest.TestCase):
             root = Path(work)
             output = root / "dist"
             output.mkdir()
+            (root / "memocha.py").write_text('VERSION = "0.0.1"\n', encoding="utf-8")
             final = output / "MemoCha.exe"
             final.write_bytes(b"existing executable")
 
@@ -128,6 +130,7 @@ class PublicSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work).resolve()
             for name in SOURCE_FILES:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes(b"synthetic source")
             external = root / "other-file.txt"
             external.write_bytes(b"synthetic unlisted data")

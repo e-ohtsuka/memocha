@@ -1,6 +1,7 @@
 """MemoCha local bridge-to-desktop integration regression tests."""
 from __future__ import annotations
 
+import gc
 import json
 import os
 import tempfile
@@ -144,6 +145,9 @@ class LiveDesktopTests(unittest.TestCase):
     def safe_destroy(self):
         if self.app.winfo_exists():
             self.app.close_app()
+        # GUI の参照循環をテストのメインスレッドで回収し、次の HTTP スレッドに持ち越さない。
+        self.app = None
+        gc.collect()
 
     def send(self, command):
         req = Request(self.url, data=json.dumps(command, ensure_ascii=False).encode('utf-8'),
@@ -246,6 +250,9 @@ class LiveDesktopTests(unittest.TestCase):
         self.send(payload)
         memo_id = bridge_memo_id("cloud-forecast")
         self.wait_for(lambda: memo_id in self.app.windows)
+        # 初回起動のサンプル付箋が予約した保存を切り離してから、遠隔更新だけを測定する。
+        # これを残したままテスト用クライアントを接続すると Tk の実行順で余分な呼び出しを観測する。
+        self.app.flush_save()
         win = self.app.windows[memo_id]
         expected = fingerprint(sync_payload(vars(win.memo)))
         state_file = self.path / STATE_FILE
@@ -270,6 +277,28 @@ class LiveDesktopTests(unittest.TestCase):
                 changed.assert_not_called()
                 sync.assert_not_called()
             self.assertEqual(json.loads(state_file.read_text(encoding="utf-8"))[memo_id]["revision"], 2)
+        finally:
+            self.app._sync_client = None
+
+    def test_geometry_save_never_uploads_and_keeps_pending_text_sync(self):
+        self.app.flush_save()
+        win = next(iter(self.app.windows.values()))
+        client = MemoSync(self.path)
+        self.app._sync_client = client
+        try:
+            # Tk の after を通知順に実行し、待ち時間やデスクトップ負荷に依存させない。
+            with patch.object(self.app, "after", return_value="synthetic-save") as after, \
+                 patch.object(self.app, "after_cancel"), patch.object(client, "request_sync") as sync:
+                win.geometry(f"+{win.winfo_x() + 20}+{win.winfo_y() + 20}")
+                win.update_idletasks()
+                win._remember_geometry()
+                after.call_args.args[1]()
+                sync.assert_not_called()
+                self.assertEqual(MemoStorage(self.path / "memos.json").load()[0].x, win.memo.x)
+                self.app.request_save()
+                self.app.request_save(sync=False)
+                after.call_args.args[1]()
+                sync.assert_called_once()
         finally:
             self.app._sync_client = None
 

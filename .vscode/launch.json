@@ -5,6 +5,7 @@
       "name": "MemoCha (開発版)",
       "type": "debugpy",
       "request": "launch",
+      "python": "${env:LOCALAPPDATA}/Python/pythoncore-3.14-64/python.exe",
       "program": "${workspaceFolder}/start_memocha.py",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"

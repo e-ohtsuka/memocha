@@ -1,4 +1,6 @@
 {
+  // 実機用は Git 外の MEMOCHA_SECRETS_DIR/cloudflare/production に置く。
+  // 開発用は development に置き、テスト用の OAuth、D1、KV を登録する。
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "memocha-example",
   "main": "src/index.ts",

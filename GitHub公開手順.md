@@ -1,5 +1,11 @@
 # GitHubへの公開手順（GitHub Desktop使用）
 
+クローン後、リポジトリ直下で `.\scripts\memocha-python.ps1 -InstallHook` を実行します。インストール済みの Python 3.14.5 が標準の場所と異なる場合は、先に `MEMOCHA_PYTHON` へ実行ファイルの絶対パスを設定します。 `git hook run pre-commit` でコミットせずに動作を確認できます。フック未導入の作業ツリーは公開前検査を通過できません。
+
+フックとシェルスクリプトは、このリポジトリの `.gitattributes` により LF でチェックアウトされます。初めてフックを公開用コミットへ含めるときは `git add --chmod=+x -- .githooks/pre-commit` でステージし、`git ls-files --stage -- .githooks/pre-commit` が `100755` であることを確認します。
+
+公開前に `.\scripts\memocha-python.ps1 security_check.py` を実行し、別の場所に作った成果物は `--artifact <パス>` で追加します。失敗箇所を解消して再実行し、配布対象に出た SKIP は生成・検査を済ませてから公開します。[検査・ひな形・復旧手順](docs/セキュリティと公開範囲.md)
+
 **まずはPrivateで試し、問題がないことを確認した後でPublicへ変更する**ことをおすすめします。
 
 MemoChaは個人利用を主目的とし、GitHubでは就職活動用の技術ポートフォリオとしてソース、テスト、紹介・操作ガイド、ビルド手順を公開します。EXE、配布用ZIP、個人データ、認証情報、運用設定、バックアップは公開用フォルダに入れません。
@@ -16,7 +22,7 @@ MemoChaは個人利用を主目的とし、GitHubでは就職活動用の技術�
 2. 用意した `memocha-public` フォルダを指定します。
 3. 「This directory does not appear to be a Git repository」と表示されたら **Create a repository here** を選び、Local path が公開用フォルダを指していることを確認します。
 4. 変更一覧とコミット対象に、`.env`、`wrangler.jsonc`、個人のSQL/JSON/ZIPなどが並んでいないことを確認します。
-5. リポジトリが作成され、ファイルが未コミットで表示された場合はコミットします。コミット例は `Finalize MemoCha v0.7.13 portfolio release` です。
+5. リポジトリが作成され、ファイルが未コミットで表示された場合はコミットします。コミット例は `Finalize MemoCha v0.7.14 portfolio release` です。
 
 ## 2. GitHubへアップロード
 

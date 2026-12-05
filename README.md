@@ -13,7 +13,7 @@
 
 **Windows単体ならクラウド設定なしで利用可能。** スマホとChatGPT連携は、ご自身のCloudflare環境・GitHub OAuthを設定して利用するオプション機能です。スマホWeb版の画面では本文を閲覧でき、本文の編集はWindows版またはChatGPT連携から行えます。ChatGPTからの削除は、現行版では対応していません。
 
-> **Windows版 v0.7.13 / ソース公開版** — MemoChaは個人利用のために開発したアプリです。GitHubでは就職活動用の技術ポートフォリオとして、ソース、テスト、ドキュメント、ビルド手順を公開します。EXEと配布用ZIPは公開対象外です。
+> **Windows版 v0.7.14 / ソース公開版** — MemoChaは個人利用のために開発したアプリです。GitHubでは就職活動用の技術ポートフォリオとして、ソース、テスト、ドキュメント、ビルド手順を公開します。EXEと配布用ZIPは公開対象外です。
 
 ## まずは画面を見る
 
@@ -61,8 +61,8 @@ Cloudflare上の同期先へ保存できるので、**PCが起動していなく
 
 ```powershell
 cd <展開したMemoChaフォルダ>
-py -m pip install -r requirements.txt
-py start_memocha.py --production
+.\scripts\memocha-python.ps1 -m pip install -r requirements.txt
+.\scripts\memocha-python.ps1 start_memocha.py --production
 ```
 
 付箋のタイトルと本文を編集すると自動保存します。右クリックから管理画面を開けます。Windows単体の利用にクラウド設定は不要です。
@@ -71,12 +71,12 @@ py start_memocha.py --production
 
 | 用途 | 起動方法 | 保存先 | ローカル受信 |
 |---|---|---|---|
-| 通常使用 | `py start_memocha.py --production` または `MemoCha.exe` | `%APPDATA%\MemoCha` | `127.0.0.1:8765` |
-| 開発・動作確認 | `py start_memocha.py` | `%LOCALAPPDATA%\MemoCha-dev` | `127.0.0.1:8766` |
+| 通常使用 | `.\scripts\memocha-python.ps1 start_memocha.py --production` または `MemoCha.exe` | `%APPDATA%\MemoCha` | `127.0.0.1:8765` |
+| 開発・動作確認 | `.\scripts\memocha-python.ps1 start_memocha.py` | `%LOCALAPPDATA%\MemoCha-dev` | `127.0.0.1:8766` |
 
 通常使用モードは以前のソース版やEXEと同じ保存先を使います。モードの切り替えによる付箋や設定の移動・コピーはありません。既存の付箋を使う場合は通常使用モードを選び、同じ保存先を使うEXEとソース版は一方ずつ起動してください。
 
-開発モードではクラウドの受信・同期とWindows自動起動の設定変更が無効です。開発用の保存先を利用できない場合は、エラーを表示して終了します。受信だけを試す `py memocha_bridge.py` も開発専用で、同じ開発用保存先とポートを使います。単独受信とデスクトップ内蔵の受信は一方ずつ起動してください。
+開発モードではクラウドの受信・同期とWindows自動起動の設定変更が無効です。開発用の保存先を利用できない場合は、エラーを表示して終了します。受信だけを試す `.\scripts\memocha-python.ps1 memocha_bridge.py` も開発専用で、同じ開発用保存先とポートを使います。単独受信とデスクトップ内蔵の受信は一方ずつ起動してください。
 
 ▶ **[Windows版の詳しい使い方](docs/はじめての使い方.md)**
 
@@ -138,7 +138,7 @@ MemoCha/
 ## テストと現状
 
 ```powershell
-py -m unittest discover -s tests -v
+.\scripts\memocha-python.ps1 -m unittest discover -s tests -v
 ```
 
 Workerの型チェックにはNode.jsとnpmの依存パッケージを用意します。Cloudflareの運用設定や認証情報は不要です。
@@ -149,7 +149,7 @@ npm ci
 npm run type-check
 ```
 
-v0.7.13のソース公開前に確認する項目は[公開前チェックリスト](docs/公開前チェックリスト.md)にまとめています。[v0.7.12の検証記録](docs/検証結果.md)も参照できます。
+公開前はリポジトリ直下で `.\scripts\memocha-python.ps1 security_check.py` を実行します。開発・ビルド・テストにはインストール済みの Python 3.14.5 を使います。実機設定は Git 管理外の `memocha-secrets` に配置し、場所を変更するときは `MEMOCHA_SECRETS_DIR` に絶対パスを設定します。詳しい手順は [セキュリティと公開範囲](docs/セキュリティと公開範囲.md)、[公開前チェックリスト](docs/公開前チェックリスト.md)、[隔離環境での最終動作確認](docs/最終動作検証手順.md) を参照してください。
 
 ## セキュリティとプライバシー
 

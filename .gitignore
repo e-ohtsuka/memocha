@@ -10,6 +10,11 @@
 .npmrc
 /.vscode/settings.json
 /.vscode/*.local.json
+.mcp.json
+mcp.json
+.codex/
+.agents/
+*.private.json
 *.dpapi
 *.key
 *.pem
@@ -103,6 +108,9 @@ MemoCha_管理バックアップ/
 *.bkp
 *.zip
 *.7z
+*.7zip
+*.rar
+*.har
 *.tar
 *.tar.gz
 *.exe

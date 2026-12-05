@@ -8,7 +8,10 @@ import tempfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from memocha_python import require_python_314
 from public_package import public_sources
+from publication_scan import reject
+from security_check import check_repository, inspect_exe, run_check
 
 
 # PyInstaller の tkinter フックの収録先が変わった場合は、実際のアーカイブと照合して更新する。
@@ -33,6 +36,7 @@ _TK_NATIVE_FILES = {
 
 
 def main() -> int:
+    require_python_314()
     base = Path(__file__).resolve().parent
     if sys.platform != "win32":
         print("Windows上で実行してください。Windows向けexeはWindows環境でビルドします。")
@@ -49,17 +53,19 @@ def main() -> int:
         print("PyInstallerが未インストールです。以下を実行してください：")
         print(f'"{sys.executable}" -m pip install pyinstaller')
         return 1
-    try:
+    if (base / ".git").exists() and not run_check("公開ビルド前", lambda: check_repository(base)):
+        return 1
+
+    def build_public_sources():
         sources = public_sources(base)
         with tempfile.TemporaryDirectory(prefix="memocha-build-") as work:
             stage = Path(work)
             for name, data in sources.items():
-                (stage / name).write_bytes(data)
+                destination = stage / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(data)
             build(stage, base / "dist")
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        print(f"ビルド失敗: {exc}", file=sys.stderr)
-        return 1
-    return 0
+    return int(not run_check("公開ビルド・成果物検査", build_public_sources))
 
 
 def _verify_tk_bundle(names: Iterable[str], read: Callable[[str], bytes]) -> None:
@@ -77,10 +83,29 @@ def _verify_tk_bundle(names: Iterable[str], read: Callable[[str], bytes]) -> Non
 def build(base: Path, output: Path) -> None:
     from PyInstaller.archive.readers import CArchiveReader
 
+    if output.resolve() != output:
+        reject(output.name, "出力先のリンクまたはジャンクション")
     output.mkdir(parents=True, exist_ok=True)
     # 検証に合格してから同一ボリューム内で置き換え、失敗時は既存のEXEを保持する。
     with tempfile.TemporaryDirectory(dir=output, prefix=".memocha-build-") as work:
         candidate = Path(work).resolve() / "MemoCha.exe"
+        # アプリの VERSION を Windows のファイル情報にも使い、版番号を二重管理しない。
+        match = re.search(r'^VERSION = "(\d+\.\d+\.\d+)"$', (base / "memocha.py").read_text(encoding="utf-8"), re.M)
+        if not match:
+            reject("memocha.py", "Windows バージョン定義を確認できません")
+        version = match[1]
+        numbers = (*map(int, version.split(".")), 0)
+        resource = candidate.with_suffix(".version.txt")
+        resource.write_text(
+            f"VSVersionInfo(ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}, "
+            "mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)), "
+            "kids=[StringFileInfo([StringTable('040904B0', ["
+            "StringStruct('ProductName', 'MemoCha'), StringStruct('FileDescription', 'MemoCha'), "
+            "StringStruct('OriginalFilename', 'MemoCha.exe'), "
+            f"StringStruct('FileVersion', '{version}'), StringStruct('ProductVersion', '{version}')"
+            "])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])\n",
+            encoding="utf-8",
+        )
         cmd = [
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
             "--name", "MemoCha", "--distpath", str(candidate.parent),
@@ -89,6 +114,7 @@ def build(base: Path, output: Path) -> None:
             "--add-data", str(base / "memocha.ico") + ";.",
             "--icon", str(base / "memocha.ico"),
             "--manifest", str(base / "memocha.manifest"),
+            "--version-file", str(resource),
             str(base / "start_memocha.py"),
         ]
         print("MemoCha.exeを作成中...")
@@ -98,6 +124,8 @@ def build(base: Path, output: Path) -> None:
         except Exception as exc:
             raise ValueError("EXEの収録内容を検証できません。") from exc
         _verify_tk_bundle(archive.toc, archive.extract)
+        inspect_exe(candidate, archive=archive)
+        print("PASS EXE の収録検査")
         candidate.replace(output / "MemoCha.exe")
     print("作成しました：", output / "MemoCha.exe")
 

@@ -278,6 +278,16 @@ class UIControlTests(_TkAppTestCase):
         self.app._drain_tray_commands()
         self.assertEqual(len(self.app.storage.memos), starting + 1)
 
+    def test_tray_ready_displays_icon_through_tk_queue(self):
+        from types import SimpleNamespace
+
+        # 実トレイの準備通知と同じキューから、Tk 側で表示が有効になることを確認する。
+        marker = SimpleNamespace(visible=False)
+        with patch.object(self.app, "_tray_icon", marker):
+            self.app._tray_commands.put("tray_ready")
+            self.app._drain_tray_commands()
+        self.assertTrue(marker.visible)
+
     def test_global_toggle_and_partial_display(self):
         self.app.add_memo('2枚目', 'second')
         self.app.hide_memo(self.app.storage.memos[0].id)

@@ -23,6 +23,7 @@ class NoteScrollbarTests(unittest.TestCase):
         self.root.dpi_scale = display_scale(self.root)
         self.root.mouse_passthrough = False
         self.root.memo_changed = Mock()
+        self.root.request_save = Mock()
         self.style = ttk.Style(self.root)
         self.style.theme_use("clam")
 

@@ -1,4 +1,4 @@
-"""MemoCha: Windows desktop sticky notes, version 0.7.13.
+"""MemoCha: Windows desktop sticky notes, version 0.7.14.
 
 Python 3.10+ / Tkinter; Windows system tray requires pystray + Pillow.
 Local inbox and an optional HTTPS relay receiver are integrated.
@@ -45,7 +45,7 @@ from memocha_cloud import (CloudReceiver, CloudConfigError, load_cloud_config,
                            load_cloud_settings, save_cloud_settings)
 
 APP_NAME = "メモチャ"
-VERSION = "0.7.13"
+VERSION = "0.7.14"
 APP_ICON = Path(__file__).with_name("memocha.ico")
 FONT_NAME = "Meiryo UI" if sys.platform == "win32" else "Noto Sans CJK JP"
 BODY_FONT_MODES = (
@@ -1001,7 +1001,8 @@ class MemoWindow(tk.Toplevel):
         old = (self.memo.x, self.memo.y, self.memo.width, self.memo.height)
         if new != old and new[2] >= self.MIN_WIDTH and new[3] >= self.MIN_HEIGHT:
             self.memo.x, self.memo.y, self.memo.width, self.memo.height = new
-            self.app.memo_changed(self.memo, update_time=False)
+            # 位置と大きさは PC 内だけの状態。本文のアップロードを要求しない。
+            self.app.request_save(sync=False)
 
     def capture(self) -> None:
         if self._geometry_job:
@@ -1038,6 +1039,7 @@ class MemoChaApp(tk.Tk):
         self._trash_refresh = None
         self.windows: dict[str, MemoWindow] = {}
         self._save_job: str | None = None
+        self._save_needs_sync = False
         self.bridge_inbox = MemoChaInbox(self.storage.file_path.parent)
         self._bridge_server = None
         self._bridge_thread: threading.Thread | None = None
@@ -1062,6 +1064,7 @@ class MemoChaApp(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.hide_manager)
         self._tray_icon = None
         self._tray_thread: threading.Thread | None = None
+        self._tray_stop_requested = threading.Event()
         self._tray_error: str | None = None
         self._tray_available = False
         # Intentionally session-only: on every launch notes are interactive.
@@ -1201,6 +1204,15 @@ class MemoChaApp(tk.Tk):
                     self.add_memo()
                 elif command == "toggle_passthrough":
                     self.toggle_mouse_passthrough()
+                elif command == "tray_ready" and self._tray_icon is not None:
+                    # ICO 変換は Tk スレッドで行う。終了済みの Tk を別スレッドの
+                    # ガベージコレクションが回収するきっかけを作らない。
+                    try:
+                        self._tray_icon.visible = True
+                    except Exception as exc:
+                        self._tray_error = f"トレイ表示失敗: {type(exc).__name__}"
+                        self._tray_available = False
+                        self.show_manager()
                 elif command == "quit":
                     self.close_app()
                     return
@@ -1261,7 +1273,7 @@ class MemoChaApp(tk.Tk):
                 self._tray_commands.put("toggle_passthrough")
             def quit_callback(_icon, _item):
                 self._tray_commands.put("quit")
-            self._tray_icon = pystray.Icon(
+            tray_icon = pystray.Icon(
                 "MemoCha", icon_image, f"{_development_label()}メモチャ",
                 menu=pystray.Menu(
                     pystray.MenuItem("管理画面を開く", open_callback, default=True),
@@ -1275,10 +1287,17 @@ class MemoChaApp(tk.Tk):
                     pystray.MenuItem("終了", quit_callback),
                 ),
             )
+            self._tray_icon = tray_icon
+            def tray_setup(icon) -> None:
+                # 起動直後に終了しても、準備完了を待たずに残ったトレイを閉じる。
+                if self._tray_stop_requested.is_set():
+                    icon.stop()
+                else:
+                    self._tray_commands.put("tray_ready")
             # Windowsではpystray.run()を専用スレッドで実行できる。
             def tray_main() -> None:
                 try:
-                    self._tray_icon.run()
+                    tray_icon.run(setup=tray_setup)
                 except Exception as exc:
                     self._tray_error = f"トレイ実行失敗: {type(exc).__name__}: {exc}"
                     self._tray_commands.put("tray_failed")
@@ -1376,12 +1395,10 @@ class MemoChaApp(tk.Tk):
                     # known fingerprint. Do not overwrite unsaved typing.
                     if win is not None and win.winfo_exists():
                         win.capture()
-                    # Keep any pending local-save timer until the cloud update
-                    # has actually been accepted and durably saved. Cancelling it
-                    # before conflict validation can leave offline typing only in
-                    # RAM when a remote edit is rejected.
+                    # 受信に失敗しても未保存の編集を維持する。成功時も別の付箋の
+                    # 編集が送信待ちなら、受信側の保存でその送信要求を取り消さない。
                     apply_remote_to_storage(self.storage, self.bridge_inbox.directory, edit)
-                    if self._save_job is not None:
+                    if self._save_job is not None and not self._save_needs_sync:
                         self.after_cancel(self._save_job)
                         self._save_job = None
                     if win is not None and win.winfo_exists():
@@ -2250,16 +2267,19 @@ class MemoChaApp(tk.Tk):
         self.refresh_list()
         self.request_save()
 
-    def request_save(self) -> None:
+    def request_save(self, *, sync: bool = True) -> None:
         if self._save_job:
             self.after_cancel(self._save_job)
-        self._save_job = self.after(750, self.flush_save)
+        # 位置変更が後から来ても、先に予約した本文の送信要求を失わない。
+        self._save_needs_sync |= sync
+        self._save_job = self.after(750, lambda: self.flush_save(sync=self._save_needs_sync))
 
-    def flush_save(self) -> None:
+    def flush_save(self, *, sync: bool = True) -> None:
         if self._save_job:
             self.after_cancel(self._save_job)
             self._save_job = None
-        if self.save_local() and self._sync_client is not None:
+        self._save_needs_sync = False
+        if self.save_local() and sync and self._sync_client is not None:
             self._sync_client.request_sync()
 
     def save_local(self) -> bool:
@@ -2328,12 +2348,16 @@ class MemoChaApp(tk.Tk):
         if self._tray_poll_job:
             self.after_cancel(self._tray_poll_job)
             self._tray_poll_job = None
+        self._tray_stop_requested.set()
         if self._tray_icon is not None:
             try:
                 self._tray_icon.stop()
             except Exception:
                 pass
             self._tray_icon = None
+        if self._tray_thread is not None:
+            self._tray_thread.join(timeout=1)
+            self._tray_thread = None
         if self._cloud_receiver is not None:
             self._cloud_receiver.stop()
             self._cloud_receiver = None

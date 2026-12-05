@@ -3,10 +3,12 @@
 	"version": "0.0.1",
 	"private": true,
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"start": "wrangler dev",
-		"cf-typegen": "wrangler types",
+		"deploy": "node worker-config.cjs deploy",
+		"dev": "node worker-config.cjs dev",
+		"start": "node worker-config.cjs dev",
+		"cf-typegen": "node worker-config.cjs types",
+		"check:development": "node worker-config.cjs validate-development",
+		"check:production": "node worker-config.cjs validate-production",
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
