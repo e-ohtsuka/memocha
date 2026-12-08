@@ -12,6 +12,7 @@ import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
 import { createCloudNote } from "./cloud-create";
 import { getSyncedNotes, getSyncedNote, putSyncedNote } from "./sync-api";
+import { updateHiroshimaWeather, WEATHER_CRON, WEATHER_FIRST_RUN_CRON } from "./weather-update";
 
 // Cloudflare starter includes the D1/secret/DO/KV types through `wrangler types`.
 // A GitHub login identifies the user. It is NOT a GitHub personal access token.
@@ -119,7 +120,7 @@ export class MyMCP extends McpAgent<Env, Record<string, never>, Props> {
   }
 }
 
-export default new OAuthProvider({
+const oauth = new OAuthProvider({
   apiHandler: MyMCP.serve("/mcp"),
   apiRoute: "/mcp",
   authorizeEndpoint: "/authorize",
@@ -132,3 +133,15 @@ export default new OAuthProvider({
     authorization_servers: [new URL(env.MCP_RESOURCE).origin],
   },
 });
+
+export default {
+  fetch: oauth.fetch.bind(oauth),
+  async scheduled(controller, bindings) {
+    // 定期処理は Worker 内部の D1 バインディングを使用する。HTTP 側は従来どおり OAuth が処理する。
+    if (bindings.MEMOCHA_WEATHER_ENABLED !== "true") return;
+    const firstRun = bindings.MEMOCHA_WEATHER_FIRST_RUN === "true";
+    if (controller.cron !== (firstRun ? WEATHER_FIRST_RUN_CRON : WEATHER_CRON)) return;
+    if (firstRun) controller.noRetry();
+    await updateHiroshimaWeather(bindings, controller.scheduledTime, firstRun);
+  },
+} satisfies ExportedHandler<Env>;

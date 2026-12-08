@@ -13,6 +13,10 @@ interface MemoChaBindings {
   GITHUB_CLIENT_SECRET: string;
   COOKIE_ENCRYPTION_KEY: string;
   MEMOCHA_SYNC_TOKEN: string;
+  MEMOCHA_WEATHER_ENABLED?: string;
+  MEMOCHA_WEATHER_FIRST_RUN?: string;
+  MEMOCHA_WEATHER_ADOPT?: string;
+  MEMOCHA_WEATHER_ALERT_URL?: string;
   MCP_OBJECT: DurableObjectNamespace<import("./src/index").MyMCP>;
 }
 interface Env extends MemoChaBindings {}

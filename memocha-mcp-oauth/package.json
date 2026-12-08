@@ -9,6 +9,7 @@
 		"cf-typegen": "node worker-config.cjs types",
 		"check:development": "node worker-config.cjs validate-development",
 		"check:production": "node worker-config.cjs validate-production",
+		"test": "node --test tests/*.test.mjs",
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {
@@ -22,6 +23,8 @@
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "5.20261123.1",
+		"esbuild": "0.28.2",
+		"miniflare": "5.20261123.1-beta",
 		"typescript": "6.0.3",
 		"wrangler": "^4.105.0"
 	}
