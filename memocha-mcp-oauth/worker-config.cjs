@@ -45,7 +45,8 @@ try {
     for (const db of config.d1_databases || []) {
         db.migrations_dir = path.join(project, "migrations");
     }
-    if (Object.keys(config.vars || {}).some(key => /secret|token|password|encryption_key/i.test(key))) {
+    if (Object.keys(config.vars || {}).some(key => /secret|token|password|encryption_key/i.test(key) ||
+        ["MEMOCHA_WEATHER_ALERT_URL", "MEMOCHA_WEATHER_ADOPT"].includes(key))) {
         fail("秘密値は Wrangler の vars から外し、開発用 .dev.vars または Cloudflare Secrets で管理してください。");
     }
     if (operation === "validate-production" || operation === "validate-development") {

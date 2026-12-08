@@ -15,7 +15,7 @@ from publication_scan import MAX_FILE, ScanError, read_regular, reject, safe_lab
 
 
 # ファイル名に依存する MemoCha 固有ルール。公開する例や移行 SQL は個別に限定する。
-PRIVATE_DIRS = {".git", ".aws", ".ssh", ".codex", ".agents", "memocha-secrets", "private-data",
+PRIVATE_DIRS = {".git", ".aws", ".ssh", ".codex", ".agents", "memocha-secrets", "private-data", "docs-private",
                 "bridge_inbox", "inbox", "saves", "backup", "backups", "node_modules",
                 "build", "dist", "release-artifacts", "__pycache__"}
 PRIVATE_FILES = {"bridge_token.txt", "memos.json", "trash.json", "cloud_link.json", "sync_link.json",

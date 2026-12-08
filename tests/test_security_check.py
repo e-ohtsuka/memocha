@@ -62,6 +62,22 @@ class PublicationTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 self.assertFalse(run_check("preflight", lambda: check_repository(root)))
 
+    def test_private_document_is_rejected_even_when_force_added(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            subprocess.run(["git", "init", "-q", work], check=True)
+            ignore = Path(__file__).resolve().parents[1] / ".gitignore"
+            (root / ".gitignore").write_bytes(ignore.read_bytes())
+            public = root / "docs" / "example.md"
+            private = root / "docs-private" / "runbook.md"
+            for path in (public, private):
+                path.parent.mkdir()
+                path.write_text("synthetic documentation", encoding="utf-8")
+            self.assertEqual(check_worktree(root), (0, 2))
+            subprocess.run(["git", "-C", work, "add", "-f", "docs-private/runbook.md"], check=True)
+            with self.assertRaisesRegex(ScanError, r"docs-private/runbook.md.*公開禁止"):
+                check_index(root, changed_only=True)
+
     def test_disguised_data_and_binary_credentials(self):
         for data in (
             b'{"memos":[{"id":"example","title":"sample","body":"sample","visible":true}]}',
@@ -114,7 +130,8 @@ class PublicationTests(unittest.TestCase):
             link.create_system = 3
             link.external_attr = (stat.S_IFLNK | 0o777) << 16
             for member, content in ((link, b"external"), ("../outside.txt", b"text"),
-                                    ("note.py", DUMMY), ("memos.json", b"{}")):
+                                    ("note.py", DUMMY), ("memos.json", b"{}"),
+                                    ("docs-private/runbook.md", b"text")):
                 with self.subTest(member=member):
                     path = root / "bad.zip"
                     with ZipFile(path, "w") as archive:

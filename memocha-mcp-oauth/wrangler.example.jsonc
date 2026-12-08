@@ -17,7 +17,9 @@
   ],
   "workers_dev": true,
   "preview_urls": false,
+  // 週間天気は任意。検証を行う場合は専用のテスト環境を使う。
   "vars": {
+    "MEMOCHA_WEATHER_ENABLED": "false",
     "ALLOWED_GITHUB_LOGIN": "YOUR_GITHUB_USERNAME",
     "MCP_RESOURCE": "https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev/mcp"
   },

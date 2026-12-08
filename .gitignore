@@ -62,6 +62,8 @@ wrangler*.jsonc
 worker-configuration.d.ts
 
 # User notes, queued messages and database exports
+/docs-private/
+/memocha-secrets/
 private-data/
 MemoCha-dev/
 bridge_inbox/

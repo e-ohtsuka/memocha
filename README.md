@@ -149,7 +149,7 @@ npm ci
 npm run type-check
 ```
 
-公開前はリポジトリ直下で `.\scripts\memocha-python.ps1 security_check.py` を実行します。開発・ビルド・テストにはインストール済みの Python 3.14.5 を使います。実機設定は Git 管理外の `memocha-secrets` に配置し、場所を変更するときは `MEMOCHA_SECRETS_DIR` に絶対パスを設定します。詳しい手順は [セキュリティと公開範囲](docs/セキュリティと公開範囲.md)、[公開前チェックリスト](docs/公開前チェックリスト.md)、[隔離環境での最終動作確認](docs/最終動作検証手順.md) を参照してください。
+公開前はリポジトリ直下で `.\scripts\memocha-python.ps1 security_check.py` を実行します。開発・ビルド・テストにはインストール済みの Python 3.14.5 を使います。実機設定は Git 管理外の `memocha-secrets` に配置し、場所を変更するときは `MEMOCHA_SECRETS_DIR` に絶対パスを設定します。詳しい手順は [セキュリティと公開範囲](docs/セキュリティと公開範囲.md) と [公開前チェックリスト](docs/公開前チェックリスト.md) を参照してください。
 
 ## セキュリティとプライバシー
 

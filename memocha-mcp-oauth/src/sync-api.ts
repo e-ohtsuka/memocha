@@ -22,10 +22,14 @@ export async function getSyncedNotes(db: D1Database, limit = 100): Promise<Respo
   return json(200, { items: rows.results });
 }
 
-export async function getSyncedNote(db: D1Database, id: string): Promise<Response> {
-  const row = await db.prepare(
+export function readSyncedNote(db: D1Database, id: string) {
+  return db.prepare(
     "SELECT id,title,body,color,pin_level,revision,updated_at FROM synced_notes WHERE id=? AND deleted_at IS NULL"
-  ).bind(id).first();
+  ).bind(id).all<{ id: string; title: string; body: string; color: string; pin_level: number; revision: number; updated_at: string }>();
+}
+
+export async function getSyncedNote(db: D1Database, id: string): Promise<Response> {
+  const { results: [row] } = await readSyncedNote(db, id);
   return row ? json(200, { item: row }) : json(404, { error: "not_found" });
 }
 
